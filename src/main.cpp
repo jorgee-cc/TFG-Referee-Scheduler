@@ -74,7 +74,7 @@ namespace
                   "Opciones:\n"
                   "  --salida <ruta>      Escribe el informe completo en JSON\n"
                   "  --max-nodos <N>      Presupuesto de nodos por jornada "
-                  "(defecto: 1000000)\n"
+                  "(defecto: 25000000)\n"
                   "  --anchura-cubo <N>   Céntimos por cubo de la lista abierta "
                   "(defecto: 1)\n"
                   "  --objetivo <nombre>  Función objetivo: tiempo (defecto), "

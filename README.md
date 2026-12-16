@@ -57,7 +57,7 @@ Opciones del ejecutable:
 | Opción | Descripción |
 |---|---|
 | `--salida <ruta>` | Escribe el informe completo en JSON. |
-| `--max-nodos <N>` | Presupuesto de nodos por jornada (defecto: 1.000.000). |
+| `--max-nodos <N>` | Presupuesto de nodos por jornada (defecto: 25.000.000). |
 | `--anchura-cubo <N>` | Céntimos por cubo de la lista abierta (defecto: 1). |
 | `--objetivo <nombre>` | Función objetivo: `tiempo` (defecto), `equidad-media` o `equidad-acomulativa` (pendientes de implementar). |
 | `--comparar` | Compara las variantes de objetivo (pendiente: faltan `equidad-media` y `equidad-acomulativa`). |
@@ -218,10 +218,10 @@ python3 scripts/ejecutar.py data/instances/ejemplo_millones_nodos.json \
   --max-nodos 20000000
 ```
 
-Con el presupuesto por defecto del CLI (1 000 000) la búsqueda se corta antes;
-hay que subir `--max-nodos` para llegar a los ~11 millones de nodos. Ese caso
+Con el presupuesto por defecto del CLI (25 000 000) la búsqueda cabe de sobra;
+el ejemplo pasa `--max-nodos 20000000` para acotarla a 20 millones. Ese caso
 termina en `optima` con ~1,2 GB. Si lo que se quiere es ver el límite de
-memoria, `ejemplo_millones_nodos_presupuesto.json` llega a 20 millones de nodos
-y ~2,3 GB, pero se queda en `presupuesto_agotado` y sin solución: sin
-heurística, la primera meta aparece justo cuando ya se ha explorado todo lo más
-barato que ella.
+memoria, `ejemplo_millones_nodos_presupuesto.json` con `--max-nodos 20000000`
+llega a 20 millones de nodos y ~2,3 GB, pero se queda en `presupuesto_agotado`
+y sin solución: sin heurística, la primera meta aparece justo cuando ya se ha
+explorado todo lo más barato que ella.
