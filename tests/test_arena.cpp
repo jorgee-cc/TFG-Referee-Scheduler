@@ -41,13 +41,14 @@ void preparar_estado(Estado& estado, std::size_t n) {
     for (std::size_t i = 0; i < kMaxArbitros; ++i) {
         estado.arbitros[i].sede_id = 1023;
         estado.arbitros[i].minuto_liberacion = 2047;
-        estado.arbitros[i].reservado = 2047;
+        estado.arbitros[i].ganancia_acomulada_bits = 2047;
     }
     for (std::size_t i = 0; i < n; ++i) {
         estado.arbitros[i].sede_id = static_cast<std::uint32_t>((i * 7) % 1024);
         estado.arbitros[i].minuto_liberacion =
             static_cast<std::uint32_t>(i % 1440);
-        estado.arbitros[i].reservado = static_cast<std::uint32_t>(i % 2048);
+        estado.arbitros[i].ganancia_acomulada_bits =
+            static_cast<std::uint32_t>(i % 2048);
     }
 }
 
@@ -97,8 +98,9 @@ void probar_tamano_y_copia(std::size_t n) {
         comprobar(vista[i].minuto_liberacion ==
                       origen.arbitros[i].minuto_liberacion,
                   "minuto_liberacion debe copiarse");
-        comprobar(vista[i].reservado == origen.arbitros[i].reservado,
-                  "reservado debe copiarse");
+        comprobar(vista[i].ganancia_acomulada_bits ==
+                      origen.arbitros[i].ganancia_acomulada_bits,
+                  "ganancia_acomulada_bits debe copiarse");
     }
 }
 

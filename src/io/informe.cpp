@@ -278,6 +278,8 @@ namespace referee_scheduler::io
                        << " céntimos)\n";
                 salida << "    Coste de tiempo (viajes + esperas + épsilon): "
                        << euros(metricas.coste_tiempo_centimos) << '\n';
+                salida << "    Penalización virtual de búsqueda (ΔP, no suma al coste): "
+                       << euros(metricas.penalizacion_equidad_centimos) << '\n';
                 salida << "    Retribución perdida: "
                        << euros(metricas.retribucion_perdida_centimos) << '\n';
                 salida << "    Retribución cubierta: "
@@ -335,6 +337,8 @@ namespace referee_scheduler::io
         salida << "  Coste "
                << (resumen.hay_solucion ? "total" : "de las jornadas con solución")
                << ": " << euros(resumen.coste_total_centimos) << '\n';
+        salida << "  Penalización virtual de búsqueda (ΔP, no suma al coste): "
+               << euros(resumen.penalizacion_equidad_centimos) << '\n';
 
         salida << "  Viajes: " << resumen.minutos_viaje
                << " min   Esperas: " << resumen.minutos_espera
@@ -384,6 +388,8 @@ namespace referee_scheduler::io
                << resumen.retribucion_cubierta_centimos << ",\n";
         salida << "  \"retribucion_perdida_centimos\": "
                << resumen.retribucion_perdida_centimos << ",\n";
+        salida << "  \"penalizacion_equidad_centimos\": "
+               << resumen.penalizacion_equidad_centimos << ",\n";
         salida << "  \"minutos_viaje\": " << resumen.minutos_viaje << ",\n";
         salida << "  \"minutos_espera\": " << resumen.minutos_espera << ",\n";
         salida << "  \"minutos_partido\": " << resumen.minutos_partido << ",\n";
@@ -437,11 +443,14 @@ namespace referee_scheduler::io
                            << jornada.busqueda.coste << ",\n";
                     salida << "      \"coste_tiempo_centimos\": "
                            << metricas.coste_tiempo_centimos << ",\n";
+                    salida << "      \"penalizacion_equidad_centimos\": "
+                           << metricas.penalizacion_equidad_centimos << ",\n";
                 }
                 else
                 {
                     salida << "      \"coste_centimos\": null,\n";
                     salida << "      \"coste_tiempo_centimos\": null,\n";
+                    salida << "      \"penalizacion_equidad_centimos\": null,\n";
                 }
 
                 salida << "      \"retribucion_cubierta_centimos\": "

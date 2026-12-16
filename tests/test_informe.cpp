@@ -62,6 +62,7 @@ namespace
         metricas.arbitros_usados = 1;
         metricas.retribucion_cubierta_centimos = 4500;
         metricas.retribucion_perdida_centimos = 0;
+        metricas.penalizacion_equidad_centimos = 5;
         metricas.coste_tiempo_centimos = 29;
         metricas.minutos_viaje = 2;
         metricas.minutos_espera = 0;
@@ -106,6 +107,7 @@ namespace
         resumen.arbitros_usados = 1;
         resumen.retribucion_cubierta_centimos = 4500;
         resumen.retribucion_perdida_centimos = 0;
+        resumen.penalizacion_equidad_centimos = 5;
         resumen.minutos_viaje = 2;
         resumen.minutos_espera = 0;
         resumen.minutos_partido = 60;
@@ -144,6 +146,9 @@ int main()
     comprobar(resumen_texto.find("Nodos: 17 creados, 7 expandidos") !=
                   std::string::npos,
               "el resumen incluye nodos creados/expandidos");
+    comprobar(resumen_texto.find("Penalización virtual de búsqueda (ΔP") !=
+                  std::string::npos,
+              "el resumen incluye el desglose de penalización virtual separada");
     comprobar(resumen_texto.find("Resumen global") != std::string::npos,
               "el resumen incluye el bloque global");
     // El terminal no debe volcar asignaciones ni la tabla de árbitros.
@@ -163,6 +168,9 @@ int main()
     comprobar(raiz.buscar("arbitros_globales") != nullptr &&
                   raiz.buscar("arbitros_globales")->array().size() == 1,
               "un árbitro global en el JSON");
+    comprobar(raiz.buscar("penalizacion_equidad_centimos") != nullptr &&
+                  raiz.buscar("penalizacion_equidad_centimos")->numero() == 5.0,
+              "penalización de equidad global en el JSON");
 
     const auto *jornadas = raiz.buscar("jornadas");
     comprobar(jornadas != nullptr && jornadas->array().size() == 1,
@@ -175,6 +183,9 @@ int main()
     comprobar(jornada.buscar("causa") != nullptr &&
                   jornada.buscar("causa")->texto() == "optima",
               "causa de la jornada");
+    comprobar(jornada.buscar("penalizacion_equidad_centimos") != nullptr &&
+                  jornada.buscar("penalizacion_equidad_centimos")->numero() == 5.0,
+              "penalización de equidad de la jornada en el JSON");
 
     const auto *asignaciones = jornada.buscar("asignaciones");
     comprobar(asignaciones != nullptr && asignaciones->array().size() == 1,

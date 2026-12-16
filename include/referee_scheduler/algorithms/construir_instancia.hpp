@@ -1,6 +1,7 @@
 // Construcción de los datos estáticos por día: este archivo declara las fases
 // 1-5 (partición por fecha, compactación de árbitros, matriz de distancias,
-// expansión de plazas y listas de candidatos). La búsqueda es por jornada y en
+// expansión de plazas y listas de candidatos) y el cálculo de la constante
+// beta de equidad de la jornada. La búsqueda es por jornada y en
 // paralelo entre días, así que cada grupo de la fase 1 es la entrada de las
 // fases siguientes.
 // La implementación está en `src/algorithms/construir_instancia.cpp`.
@@ -219,7 +220,26 @@ namespace referee_scheduler::algorithms
     /// @param dia Instancia con las fases 1-4 ya construidas.
     ListasCandidatos construir_candidatos(const InstanciaDia &dia);
 
-    /// Construye la instancia de un día aplicando las fases 1-5.
+    /// Constante `beta` de equidad de una jornada a partir de sus plazas.
+    ///
+    /// Con las retribuciones en céntimos de las plazas del día:
+    ///   - `R_media`: media aritmética de `retribucion_centimos` de todas las
+    ///     plazas (principales y secundarias);
+    ///   - `R_min`: mínimo de `retribucion_centimos` entre las plazas
+    ///     secundarias (`!es_principal()`), o `0.0` si no hay ninguna;
+    ///   - `G_ref = 3 * R_media`;
+    ///   - `beta = min(70 / R_media^2, 0.5 / (2 * G_ref + R_min))`.
+    ///
+    /// Devuelve `0.0` si la lista está vacía o `R_media <= 0` (protección
+    /// frente a la división por cero). Con `R_media > 0` y `R_min >= 0` el
+    /// denominador del segundo término es siempre positivo.
+    ///
+    /// Se calcula una sola vez en el preprocesamiento, después de la fase 4
+    /// (plazas ya expandidas), y se guarda en `InstanciaDia::beta`.
+    double calcular_beta(const std::vector<PlazaDia> &plazas);
+
+    /// Construye la instancia de un día aplicando las fases 1-5 y calcula la
+    /// constante `beta` de la jornada a partir de las plazas.
     InstanciaDia construir_instancia_dia(
         const domain::Instancia &instancia,
         const GrupoDia &grupo,

@@ -23,15 +23,20 @@
 // no se explora nunca.
 //
 // Qué se considera duplicado en nuestro problema: dos caminos que llegan al mismo
-// reparto (mismo nivel, misma sede y mismo minuto de liberación por árbitro). Con
-// el objetivo actual (solo se cobra el tiempo), asignar a un árbitro el principal
-// o el asistente de un partido deja exactamente el mismo estado y el mismo coste,
-// así que estos duplicados son habituales: cada partido con varios roles en la
-// misma sede y hora los produce.
+// reparto (mismo nivel, misma sede, mismo minuto de liberación y misma ganancia
+// acumulada por árbitro). Con el objetivo Tiempo (solo se cobra el tiempo),
+// asignar a un árbitro el principal o el asistente de un partido deja
+// exactamente el mismo estado y el mismo coste, así que estos duplicados son
+// habituales: cada partido con varios roles en la misma sede y hora los produce.
+// Con EquidadAcomulativa la ganancia forma parte de la clave: dos caminos con
+// iguales sedes y minutos pero distinto reparto económico son estados
+// independientes y no se podan entre sí.
 //
 // Garantías:
 //  - **Nunca se poda por una colisión de hash**: la huella solo selecciona el
-//    cubo; la igualdad se decide comparando nivel y los 4·n bytes del estado.
+//    cubo; la igualdad se decide comparando nivel y los 4·n bytes del estado,
+//    es decir, los 32 bits completos de cada `EstadoArbitro` (incluida
+//    `ganancia_acomulada_bits`; no hay ninguna máscara que ignore bits altos).
 //  - Al reemplazar un estado por otro nodo con menor `coste_g`, el nodo antiguo
 //    se marca con `kFlagSuperado`. Sigue en la arena y puede seguir en la lista
 //    abierta, pero la búsqueda lo descarta al extraerlo.
@@ -64,10 +69,11 @@ namespace referee_scheduler::algorithms
     /// Huella de 64 bits de la clave (nivel, estado).
     ///
     /// Se recorre el estado en palabras de 32 bits (cada `EstadoArbitro` es
-    /// exactamente 32 bits) con una FNV-1a y se mezcla el nivel con la constante
-    /// áurea. El mezclador final de 64 bits (splitmix64) es necesario porque la
-    /// tabla indexa con una máscara de bits bajos: sin él, los estados que solo
-    /// cambian en los bits altos de una palabra se agruparían en los mismos cubos.
+    /// exactamente 32 bits, incluida `ganancia_acomulada_bits`) con una FNV-1a
+    /// y se mezcla el nivel con la constante áurea. El mezclador final de 64
+    /// bits (splitmix64) es necesario porque la tabla indexa con una máscara de
+    /// bits bajos: sin él, los estados que solo cambian en los bits altos de una
+    /// palabra se agruparían en los mismos cubos.
     ///
     /// La huella **no** decide por sí sola: `TablaEstados` compara siempre el
     /// nivel y los bytes del estado antes de dar dos nodos por iguales.

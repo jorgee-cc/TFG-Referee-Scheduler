@@ -56,8 +56,8 @@ namespace
         /// `--comparar`.
         bool objetivo_explicito = false;
 
-        /// Modo comparación de variantes. De momento solo se valida: las
-        /// variantes de equidad aún no están implementadas.
+        /// Modo comparación de variantes. De momento solo se valida: falta
+        /// implementar la variante `equidad-media` para poder comparar.
         bool comparar = false;
 
         std::string osrm_url;
@@ -78,9 +78,9 @@ namespace
                   "  --anchura-cubo <N>   Céntimos por cubo de la lista abierta "
                   "(defecto: 1)\n"
                   "  --objetivo <nombre>  Función objetivo: tiempo (defecto), "
-                  "equidad-media o equidad-acomulativa (pendientes)\n"
+                  "equidad-acomulativa o equidad-media (pendiente)\n"
                   "  --comparar           Compara las variantes de objetivo "
-                  "(pendientes de equidad)\n"
+                  "(pendiente de equidad-media)\n"
                   "  --osrm-url <url>     URL del servidor OSRM\n"
                   "  --cache-dir <ruta>   Directorio de caché de OSRM "
                   "(defecto: data/generated)\n"
@@ -253,8 +253,8 @@ namespace
             // TODO(comparar): cuando existan las variantes de equidad, este modo
             // construirá los datos estáticos de cada día una vez y lanzará una
             // búsqueda por variante, con un resumen independiente por cada una.
-            error = "--comparar aun no esta disponible: faltan implementar las "
-                    "variantes 'equidad-media' y 'equidad-acomulativa'";
+            error = "--comparar aun no esta disponible: falta implementar la "
+                    "variante 'equidad-media'";
             return false;
         }
 

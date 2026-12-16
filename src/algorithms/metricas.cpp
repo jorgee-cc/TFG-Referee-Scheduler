@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include "referee_scheduler/algorithms/equidad_acomulativa.hpp"
+
 namespace referee_scheduler::algorithms
 {
 
@@ -47,6 +49,11 @@ namespace referee_scheduler::algorithms
 
             /// ¿Todavía no ha salido de casa?
             bool en_casa = true;
+
+            /// Ganancia acumulada cuantizada (bloques de 20 céntimos) que
+            /// lleva el árbitro al recorrer la solución. Solo se actualiza con
+            /// la variante `EquidadAcomulativa`, para reconstruir su Delta P.
+            std::uint32_t ganancia_acomulada_bits = 0;
         };
 
         double euros_por_hora(std::int64_t centimos, int minutos) noexcept
@@ -62,7 +69,8 @@ namespace referee_scheduler::algorithms
     } // namespace
 
     MetricasJornada calcular_metricas(const InstanciaDia &dia,
-                                      const SolucionDia &solucion)
+                                      const SolucionDia &solucion,
+                                      VarianteObjetivo variante)
     {
         assert(solucion.decisiones.size() == dia.n_plazas() &&
                "la solucion debe tener una decision por plaza");
@@ -115,6 +123,24 @@ namespace referee_scheduler::algorithms
             const std::size_t compacto = encontrado->second;
             const ArbitroDia &arbitro = dia.arbitros[compacto];
             Acumulado &acumulado = acumulados[compacto];
+
+            // Penalización de equidad de esta asignación: solo la variante
+            // EquidadAcomulativa la suma al coste de la búsqueda. Se reconstruye
+            // con los mismos bits cuantizados y la misma función que usó la
+            // transición, recorriendo las plazas en orden cronológico.
+            if (variante == VarianteObjetivo::EquidadAcomulativa)
+            {
+                const std::uint32_t ganancia_previa_bits =
+                    acumulado.ganancia_acomulada_bits;
+                const std::uint32_t ganancia_posterior_bits =
+                    ganancia_resultante_bits(ganancia_previa_bits,
+                                             plaza.retribucion_centimos);
+                metricas.penalizacion_equidad_centimos +=
+                    penalizacion_equidad_centimos(ganancia_previa_bits,
+                                                  ganancia_posterior_bits,
+                                                  dia.beta);
+                acumulado.ganancia_acomulada_bits = ganancia_posterior_bits;
+            }
 
             // Primer trayecto: se sale del domicilio. Los siguientes salen de
             // la sede en la que quedó el árbitro tras su plaza anterior.
@@ -228,8 +254,8 @@ namespace referee_scheduler::algorithms
 
         metricas.arbitros_usados = metricas.arbitros.size();
 
-        // Coste de tiempo = coste total - retribución perdida. El resto son
-        // viajes, esperas y el épsilon de cada asignación.
+        // El coste de la solución ya es operativo real (sin Delta P virtual):
+        // quitando la retribución perdida queda viajes, esperas y épsilon.
         metricas.coste_tiempo_centimos =
             solucion.coste - metricas.retribucion_perdida_centimos;
 

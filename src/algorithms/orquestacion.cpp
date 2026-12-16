@@ -184,6 +184,7 @@ namespace referee_scheduler::algorithms
                     jornada.busqueda.causa = CausaParada::Optima;
                     jornada.busqueda.hay_solucion = true;
                     jornada.busqueda.coste = solucion.coste;
+                    jornada.busqueda.coste_objetivo_centimos = solucion.coste;
                     jornada.busqueda.solucion = std::move(solucion);
                 }
                 else
@@ -207,8 +208,8 @@ namespace referee_scheduler::algorithms
 
             if (jornada.busqueda.solucion)
             {
-                jornada.metricas =
-                    calcular_metricas(dia, *jornada.busqueda.solucion);
+                jornada.metricas = calcular_metricas(
+                    dia, *jornada.busqueda.solucion, parametros.variante);
                 jornada.asignaciones = construir_asignaciones(
                     dia, *jornada.busqueda.solucion);
             }
@@ -230,6 +231,8 @@ namespace referee_scheduler::algorithms
                 jornada.metricas.retribucion_cubierta_centimos;
             resumen.retribucion_perdida_centimos +=
                 jornada.metricas.retribucion_perdida_centimos;
+            resumen.penalizacion_equidad_centimos +=
+                jornada.metricas.penalizacion_equidad_centimos;
 
             resumen.minutos_viaje += jornada.metricas.minutos_viaje;
             resumen.minutos_espera += jornada.metricas.minutos_espera;

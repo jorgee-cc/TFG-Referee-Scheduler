@@ -1,11 +1,13 @@
 // Pruebas de la construcción de los datos estáticos, una por fase.
 // Cubre la fase 1 (partición por fecha civil), la fase 2 (compactación de
 // árbitros), la fase 3 (matriz de distancias), la fase 4 (expansión de plazas
-// ordenadas), la fase 5 (listas de candidatos en CSR) y las utilidades de
+// ordenadas), la fase 5 (listas de candidatos en CSR), el cálculo de la
+// constante beta de equidad y las utilidades de
 // `tiempo.hpp` que usan: fecha civil local, minuto del día, índice de día y
 // recorte de disponibilidades. Es el ejecutable
 // `referee_scheduler_instancia_tests` de CTest.
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -32,6 +34,7 @@ namespace
     using referee_scheduler::algorithms::PlazaDia;
     using referee_scheduler::algorithms::ProveedorDistancias;
     using referee_scheduler::algorithms::agrupar_por_dia;
+    using referee_scheduler::algorithms::calcular_beta;
     using referee_scheduler::algorithms::cerrar_metricamente;
     using referee_scheduler::algorithms::compactar_arbitros;
     using referee_scheduler::algorithms::construir_candidatos;
@@ -182,6 +185,13 @@ namespace
     bool contiene(const GrupoDia &grupo, const std::vector<std::size_t> &esperados)
     {
         return grupo.partidos == esperados;
+    }
+
+    /// Compara dos doubles con una tolerancia absoluta pequeña.
+    bool casi_igual(double izquierda, double derecha,
+                    double tolerancia = 1e-12)
+    {
+        return std::abs(izquierda - derecha) <= tolerancia;
     }
 
     /// Comprueba que los candidatos de `plaza` son exactamente `esperados`, en
@@ -1118,6 +1128,92 @@ int main()
                       "el viernes mantiene sus tres candidatos en el pipeline");
             comprobar(dias[1].n_candidatos_totales() == 2,
                       "el sabado lo pueden cubrir los dos arbitros del dia");
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Constante beta de equidad de la jornada
+    // ---------------------------------------------------------------------
+
+    // Una jornada por defecto no tiene beta calculada.
+    {
+        const InstanciaDia vacia;
+        comprobar(vacia.beta == 0.0, "una instancia sin calcular tiene beta 0");
+    }
+
+    // Cálculo directo sobre plazas: medias, R_min de secundarias y mínimo de
+    // los dos términos.
+    {
+        // Sin plazas: beta 0 por no haber media.
+        comprobar(calcular_beta({}) == 0.0,
+                  "sin plazas beta debe ser 0");
+
+        // Todas las retribuciones a cero: R_media = 0 -> beta 0.
+        const std::vector<PlazaDia> ceros = {
+            PlazaDia{0, 0, 0, 0, 0, Rol::Principal, 0, 0, 0, 0},
+            PlazaDia{0, 0, 0, 0, 0, Rol::Asistente, 0, 0, 0, 0}};
+        comprobar(calcular_beta(ceros) == 0.0,
+                  "con R_media 0 beta debe ser 0");
+
+        // Principal 1000 + secundaria 0: R_media = 500, R_min = 0.
+        //   término media = 70 / 250000 = 0.00028
+        //   término techo = 0.5 / (6 * 500) = 1/6000 = 0.0001666...
+        // gana el término techo.
+        const std::vector<PlazaDia> con_secundaria_cero = {
+            PlazaDia{0, 0, 0, 0, 1000, Rol::Principal, 0, 0, 0, 0},
+            PlazaDia{0, 0, 0, 0, 0, Rol::Asistente, 0, 0, 0, 0}};
+        comprobar(casi_igual(calcular_beta(con_secundaria_cero),
+                             0.5 / (6.0 * 500.0)),
+                  "con una secundaria a 0, R_min es 0 y gana el termino techo");
+
+        // Solo principal 5000: sin secundarias, R_min = 0.
+        //   término media = 70 / 25e6 = 2.8e-6
+        //   término techo = 0.5 / (6 * 5000) = 1.6667e-5
+        // gana el término media.
+        const std::vector<PlazaDia> solo_principal = {
+            PlazaDia{0, 0, 0, 0, 5000, Rol::Principal, 0, 0, 0, 0}};
+        comprobar(casi_igual(calcular_beta(solo_principal), 2.8e-6),
+                  "sin secundarias R_min es 0 y gana el termino media");
+
+        // Principal 1000 + secundaria 3000: R_media = 2000, R_min = 3000.
+        //   término media = 70 / 4e6 = 1.75e-5
+        //   término techo = 0.5 / (12000 + 3000) = 3.333e-5
+        // gana el término media.
+        const std::vector<PlazaDia> mixta = {
+            PlazaDia{0, 0, 0, 0, 1000, Rol::Principal, 0, 0, 0, 0},
+            PlazaDia{0, 0, 0, 0, 3000, Rol::Asistente, 0, 0, 0, 0}};
+        comprobar(casi_igual(calcular_beta(mixta),
+                             70.0 / (2000.0 * 2000.0)),
+                  "con secundaria cara, R_min entra en el techo pero gana la media");
+    }
+
+    // El pipeline rellena beta en cada jornada con sus propias plazas:
+    //   - viernes: plazas 1200, 3050, 1200, 4000 -> R_media = 2362.5,
+    //     R_min = 1200 -> gana 70 / R_media^2;
+    //   - sábado: única plaza 1000 (juez de línea, secundaria) -> R_media =
+    //     1000, R_min = 1000 -> término media = 7e-5 < techo = 0.5/7000;
+    //   - domingo: única plaza 2500 (principal) -> R_min = 0, R_media = 2500
+    //     -> término media = 1.12e-5 < techo = 0.5/15000.
+    {
+        ProveedorConstante constante(7);
+        const std::vector<InstanciaDia> dias =
+            construir_instancias(instancia, constante);
+
+        comprobar(dias.size() == 3, "deben construirse las tres jornadas");
+        if (dias.size() == 3)
+        {
+            const double r_media_viernes = 2362.5;
+            const double esperado_viernes =
+                70.0 / (r_media_viernes * r_media_viernes);
+            comprobar(casi_igual(dias[0].beta, esperado_viernes),
+                      "beta del viernes sale de la media de sus cuatro plazas");
+
+            comprobar(casi_igual(dias[1].beta, 7e-5),
+                      "beta del sabado con una unica plaza secundaria");
+
+            comprobar(casi_igual(dias[2].beta,
+                                 70.0 / (2500.0 * 2500.0)),
+                      "beta del domingo sin secundarias usa R_min = 0");
         }
     }
 

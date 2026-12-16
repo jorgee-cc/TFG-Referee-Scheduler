@@ -9,16 +9,22 @@
 // la decisión que lo creó (árbitro compacto, plaza vacía o raíz).
 //
 // La transición de una plaza es la única escritura de 4 B del estado:
-//   EstadoArbitro::sede_id          <- plaza.sede
-//   EstadoArbitro::minuto_liberacion <- plaza.minuto_fin
-//   EstadoArbitro::reservado        <- 0
+//   EstadoArbitro::sede_id                  <- plaza.sede
+//   EstadoArbitro::minuto_liberacion        <- plaza.minuto_fin
+//   EstadoArbitro::ganancia_acomulada_bits  <- solo con EquidadAcomulativa:
+//                                              acumulado con saturación a 2047
 // El resto del estado se copia tal cual del padre; por eso el estado es la
 // mínima estadística suficiente y no guarda qué partidos hizo cada árbitro.
+// Al reconstruir la solución, el coste_g de la meta (que suma coste operativo
+// real y penalización virtual Delta P) se corrige restando la penalización de
+// cada transición, de modo que SolucionDia::coste es solo coste real.
 
 #include "referee_scheduler/algorithms/transiciones.hpp"
 
 #include <algorithm>
 #include <cassert>
+
+#include "referee_scheduler/algorithms/equidad_acomulativa.hpp"
 
 namespace referee_scheduler::algorithms
 {
@@ -56,8 +62,9 @@ namespace referee_scheduler::algorithms
             estado.arbitros[i].minuto_liberacion =
                 static_cast<std::uint32_t>(arbitro.primer_inicio);
 
-            // Los 11 bits reservados quedan libres para una restricción futura.
-            estado.arbitros[i].reservado = 0;
+            // La ganancia acumulada empieza a cero en cada jornada; solo la
+            // actualiza la variante EquidadAcomulativa al asignar plazas.
+            estado.arbitros[i].ganancia_acomulada_bits = 0;
         }
 
         return estado;
@@ -143,9 +150,12 @@ namespace referee_scheduler::algorithms
                "solo se reconstruye desde una solucion completa");
 
         SolucionDia solucion;
-        // El coste ya está completo en la meta: incluye viajes, esperas,
-        // retornos telescópicos y retribuciones de plazas secundarias vacías.
-        solucion.coste = arena.cabecera(meta).coste_g;
+        // El `coste_g` de la meta incluye el coste operativo real más la
+        // penalización virtual `Delta P` de cada asignación. Se irá
+        // descontando esa penalización recalculándola desde los bits de
+        // ganancia del padre y del hijo en cada transición del camino.
+        const std::int64_t coste_meta = arena.cabecera(meta).coste_g;
+        std::int64_t penalizacion_total = 0;
         solucion.decisiones.reserve(dia.n_plazas());
 
         // Se sube de meta a raíz. Cada nodo con nivel = p + 1 decidió plazas[p]:
@@ -175,6 +185,22 @@ namespace referee_scheduler::algorithms
             if (decision_es_asignacion(cab.decision))
             {
                 assert(cab.decision < dia.n_arbitros());
+                assert(cab.padre != kSinNodo);
+
+                // Penalización virtual aplicada exactamente por esta arista.
+                // Los bits del padre y del hijo son los que usó la transición
+                // para calcular el coste; con Tiempo son ambos 0.
+                const std::span<const EstadoArbitro> estado_padre =
+                    arena.estado(cab.padre);
+                const std::span<const EstadoArbitro> estado_hijo =
+                    arena.estado(nodo);
+                const std::uint32_t ganancia_previa_bits =
+                    estado_padre[cab.decision].ganancia_acomulada_bits;
+                const std::uint32_t ganancia_posterior_bits =
+                    estado_hijo[cab.decision].ganancia_acomulada_bits;
+                penalizacion_total += penalizacion_equidad_centimos(
+                    ganancia_previa_bits, ganancia_posterior_bits, dia.beta);
+
                 // La cabecera guarda el id compacto; el resultado usa el global.
                 decision.arbitro_global =
                     dia.arbitros[cab.decision].id_global;
@@ -188,6 +214,12 @@ namespace referee_scheduler::algorithms
             solucion.decisiones.push_back(decision);
             nodo = cab.padre;
         }
+
+        // Coste operativo real = coste de la meta (real + Delta P) - Delta P
+        // acumulada en el camino ganador, exacto al céntimo.
+        solucion.coste = coste_meta - penalizacion_total;
+        assert(solucion.coste >= 0 &&
+               "el coste operativo reconstruido no puede ser negativo");
 
         // Se subió de meta a raíz, así que el orden natural es el inverso.
         std::reverse(solucion.decisiones.begin(), solucion.decisiones.end());

@@ -59,8 +59,8 @@ Opciones del ejecutable:
 | `--salida <ruta>` | Escribe el informe completo en JSON. |
 | `--max-nodos <N>` | Presupuesto de nodos por jornada (defecto: 25.000.000). |
 | `--anchura-cubo <N>` | Céntimos por cubo de la lista abierta (defecto: 1). |
-| `--objetivo <nombre>` | Función objetivo: `tiempo` (defecto), `equidad-media` o `equidad-acomulativa` (pendientes de implementar). |
-| `--comparar` | Compara las variantes de objetivo (pendiente: faltan `equidad-media` y `equidad-acomulativa`). |
+| `--objetivo <nombre>` | Función objetivo: `tiempo` (defecto), `equidad-acomulativa` o `equidad-media` (pendiente). |
+| `--comparar` | Compara las variantes de objetivo (pendiente: falta `equidad-media`). |
 | `--osrm-url <url>` | URL del servidor OSRM. |
 | `--cache-dir <ruta>` | Directorio de caché de OSRM (defecto: `data/generated`). |
 | `--sin-cache` | No lee ni guarda caché de OSRM. |

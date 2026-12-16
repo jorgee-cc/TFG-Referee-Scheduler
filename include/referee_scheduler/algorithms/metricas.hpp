@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "referee_scheduler/algorithms/instancia_dia.hpp"
+#include "referee_scheduler/algorithms/objetivo.hpp"
 #include "referee_scheduler/algorithms/transiciones.hpp"
 
 namespace referee_scheduler::algorithms
@@ -90,8 +91,14 @@ namespace referee_scheduler::algorithms
         /// Retribución de las plazas que se quedaron vacías, en céntimos.
         std::int64_t retribucion_perdida_centimos = 0;
 
-        /// Parte del coste que no es retribución perdida: viajes, esperas y el
-        /// épsilon de cada asignación. Es `coste - retribucion_perdida`.
+        /// Penalización virtual (`Delta P`) que la variante `EquidadAcomulativa`
+        /// sumó a `coste_g` durante la búsqueda, en céntimos. **No forma parte**
+        /// del coste operativo real (`SolucionDia::coste`); se conserva como
+        /// información separada del criterio de búsqueda. Vale 0 con `Tiempo`.
+        std::int64_t penalizacion_equidad_centimos = 0;
+
+        /// Coste operativo real sin retribución perdida: viajes, esperas y el
+        /// épsilon de cada asignación. Es `solucion.coste - retribucion_perdida`.
         std::int64_t coste_tiempo_centimos = 0;
 
         /// Sumas de los minutos de todos los árbitros del día.
@@ -118,7 +125,13 @@ namespace referee_scheduler::algorithms
     ///
     /// @param dia Instancia del día con matriz, sedes compactas y plazas.
     /// @param solucion Solución reconstruida por `reconstruir_solucion`.
-    MetricasJornada calcular_metricas(const InstanciaDia &dia,
-                                      const SolucionDia &solucion);
+    /// @param variante Variante con la que se obtuvo la solución. Solo con
+    ///                 `EquidadAcomulativa` se reconstruye la penalización de
+    ///                 equidad (`penalizacion_equidad_centimos`); con `Tiempo`
+    ///                 (por defecto) vale 0.
+    MetricasJornada calcular_metricas(
+        const InstanciaDia &dia,
+        const SolucionDia &solucion,
+        VarianteObjetivo variante = VarianteObjetivo::Tiempo);
 
 } // namespace referee_scheduler::algorithms

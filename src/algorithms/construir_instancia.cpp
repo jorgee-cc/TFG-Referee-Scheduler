@@ -17,6 +17,9 @@
 //   compactos de los árbitros que cumplen nivel, ventana, vetos y tienen ruta
 //   desde su domicilio. No decide la factibilidad dinámica: eso depende del
 //   estado y lo comprueba el generador de hijos.
+// - Constante de equidad (`calcular_beta`): a partir de las retribuciones de
+//   las plazas calcula `R_media`, `R_min` (plazas secundarias) y `beta`; se
+//   guarda en `InstanciaDia::beta` para la variante EquidadAcomulativa.
 
 #include "referee_scheduler/algorithms/construir_instancia.hpp"
 
@@ -574,6 +577,57 @@ namespace referee_scheduler::algorithms
         return listas;
     }
 
+    double calcular_beta(const std::vector<PlazaDia> &plazas)
+    {
+        if (plazas.empty())
+        {
+            // Sin plazas no hay media ni constante de equidad.
+            return 0.0;
+        }
+
+        double suma_retribuciones = 0.0;
+        double r_min = std::numeric_limits<double>::infinity();
+        bool hay_secundaria = false;
+
+        for (const PlazaDia &plaza : plazas)
+        {
+            assert(plaza.retribucion_centimos >= 0 &&
+                   "la retribucion no puede ser negativa");
+            const double retribucion =
+                static_cast<double>(plaza.retribucion_centimos);
+            suma_retribuciones += retribucion;
+
+            if (!plaza.es_principal())
+            {
+                hay_secundaria = true;
+                if (retribucion < r_min)
+                {
+                    r_min = retribucion;
+                }
+            }
+        }
+
+        const double r_media =
+            suma_retribuciones / static_cast<double>(plazas.size());
+        if (r_media <= 0.0)
+        {
+            // Protección frente a la división por cero (plazas con
+            // retribución 0 o datos inválidos en release).
+            return 0.0;
+        }
+
+        if (!hay_secundaria)
+        {
+            // Convenio: sin plazas secundarias el mínimo opcional es 0.
+            r_min = 0.0;
+        }
+
+        const double g_ref = 3.0 * r_media;
+        const double termino_media = 70.0 / (r_media * r_media);
+        const double termino_techo = 0.5 / (2.0 * g_ref + r_min);
+        return std::min(termino_media, termino_techo);
+    }
+
     InstanciaDia construir_instancia_dia(
         const domain::Instancia &instancia,
         const GrupoDia &grupo,
@@ -596,6 +650,10 @@ namespace referee_scheduler::algorithms
         // Fase 4: plazas del día ordenadas cronológicamente. Depende de la fase
         // 3 para traducir la sede del partido a índice compacto.
         dia.plazas = construir_plazas(instancia, grupo, dia.sede_global);
+
+        // Constante de equidad de la jornada: solo depende de las plazas
+        // (retribuciones y roles), así que se calcula una vez aquí.
+        dia.beta = calcular_beta(dia.plazas);
 
         // Fase 5: candidatos de cada plaza. Necesita la fase 2 (nivel, ventana y
         // vetos), la fase 3 (domicilio compacto y existencia de ruta) y la fase 4

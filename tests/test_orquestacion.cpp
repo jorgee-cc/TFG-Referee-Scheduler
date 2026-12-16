@@ -9,7 +9,8 @@
 //  - día normal con un árbitro y una plaza principal;
 //  - día sin árbitros y solo con plazas secundarias (todas vacías);
 //  - día con una principal sin candidatos (sin solución);
-//  - rechazo de las variantes de equidad mientras sigan pendientes;
+//  - rechazo de las variantes de equidad mientras sigan pendientes (solo
+//    `equidad-media`) y ejecución con `equidad-acomulativa`;
 //  - integración con el cargador JSON.
 //
 // Es el ejecutable `referee_scheduler_orquestacion_tests` de CTest.
@@ -205,6 +206,11 @@ namespace
         comprobar(jornada.metricas.minutos_partido == 60, "minutos de partido");
         comprobar(jornada.metricas.minutos_totales == 62,
                   "tiempo total del árbitro");
+        comprobar(jornada.metricas.penalizacion_equidad_centimos == 0 &&
+                      resumen.penalizacion_equidad_centimos == 0,
+                  "con tiempo la penalizacion de equidad es cero");
+        comprobar(jornada.metricas.coste_tiempo_centimos == 29,
+                  "con tiempo el coste de tiempo es el coste total");
 
         const auto &arbitro = resumen.arbitros.front();
         comprobar(arbitro.arbitro_global == 7, "id del árbitro agregado");
@@ -212,6 +218,50 @@ namespace
                   "retribución agregada");
         comprobar(arbitro.n_desplazamientos == 2,
                   "dos desplazamientos (ida y vuelta)");
+    }
+
+    /// Con `equidad-acomulativa` el coste incluye la penalización parabólica,
+    /// pero las métricas la separan y dejan `coste_tiempo_centimos` en 29.
+    void probar_equidad_acomulativa()
+    {
+        const Instancia instancia = instancia_basica(true, true);
+        ProveedorFijo proveedor;
+
+        ParametrosObjetivo parametros;
+        parametros.variante = VarianteObjetivo::EquidadAcomulativa;
+        const ResumenEjecucion resumen =
+            resolver_instancia(instancia, proveedor, OpcionesDistancias{},
+                               parametros);
+
+        comprobar(resumen.jornadas.size() == 1 && resumen.hay_solucion,
+                  "equidad-acomulativa resuelve el dia normal");
+        comprobar(resumen.todas_optimas,
+                  "equidad-acomulativa se demuestra optima");
+        if (!resumen.jornadas.empty())
+        {
+            const auto &jornada = resumen.jornadas.front();
+            const auto &metricas = jornada.metricas;
+            comprobar(metricas.penalizacion_equidad_centimos > 0,
+                      "la asignacion con equidad genera penalizacion virtual");
+            comprobar(metricas.coste_tiempo_centimos == 29,
+                      "el desglose deja el coste de tiempo puro en 29");
+            comprobar(metricas.retribucion_perdida_centimos == 0,
+                      "no hay retribucion perdida");
+            comprobar(jornada.busqueda.coste == 29,
+                      "el coste publicado es el operativo real");
+            comprobar(metricas.coste_tiempo_centimos +
+                              metricas.retribucion_perdida_centimos ==
+                          jornada.busqueda.coste,
+                      "coste operativo = tiempo + retribucion perdida");
+            comprobar(jornada.busqueda.coste_objetivo_centimos ==
+                          29 + metricas.penalizacion_equidad_centimos,
+                      "coste objetivo de la meta = operativo + Delta P");
+            comprobar(resumen.penalizacion_equidad_centimos ==
+                          metricas.penalizacion_equidad_centimos,
+                      "el resumen global agrega la penalizacion virtual");
+            comprobar(resumen.coste_total_centimos == 29,
+                      "el coste global es el operativo real");
+        }
     }
 
     void probar_dia_sin_arbitros()
@@ -308,30 +358,22 @@ namespace
         const Instancia instancia = instancia_basica(true, true);
         ProveedorFijo proveedor;
 
-        const VarianteObjetivo pendientes[] = {
-            VarianteObjetivo::EquidadMedia,
-            VarianteObjetivo::EquidadAcomulativa,
-        };
+        ParametrosObjetivo parametros;
+        parametros.variante = VarianteObjetivo::EquidadMedia;
 
-        for (const VarianteObjetivo variante : pendientes)
+        bool lanzo = false;
+        try
         {
-            ParametrosObjetivo parametros;
-            parametros.variante = variante;
-
-            bool lanzo = false;
-            try
-            {
-                (void)resolver_instancia(instancia, proveedor,
-                                         OpcionesDistancias{}, parametros);
-            }
-            catch (const std::invalid_argument &)
-            {
-                lanzo = true;
-            }
-
-            comprobar(lanzo,
-                      "resolver_instancia rechaza las variantes pendientes");
+            (void)resolver_instancia(instancia, proveedor,
+                                     OpcionesDistancias{}, parametros);
         }
+        catch (const std::invalid_argument &)
+        {
+            lanzo = true;
+        }
+
+        comprobar(lanzo,
+                  "resolver_instancia rechaza la variante equidad-media pendiente");
     }
 
     void probar_json()
@@ -359,6 +401,7 @@ int main()
     probar_dia_sin_arbitros();
     probar_dia_sin_solucion();
     probar_multi_dia();
+    probar_equidad_acomulativa();
     probar_variante_pendiente();
     probar_json();
 

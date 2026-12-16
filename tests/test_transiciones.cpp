@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "referee_scheduler/algorithms/construir_instancia.hpp"
+#include "referee_scheduler/algorithms/equidad_acomulativa.hpp"
 #include "referee_scheduler/algorithms/transiciones.hpp"
 #include "referee_scheduler/domain/instancia.hpp"
 
@@ -32,7 +33,9 @@ namespace
     using referee_scheduler::algorithms::Minutos;
     using referee_scheduler::algorithms::ParametrosObjetivo;
     using referee_scheduler::algorithms::ProveedorDistancias;
+    using referee_scheduler::algorithms::VarianteObjetivo;
     using referee_scheduler::algorithms::agrupar_por_dia;
+    using referee_scheduler::algorithms::penalizacion_equidad_centimos;
     using referee_scheduler::algorithms::construir_instancia_dia;
     using referee_scheduler::algorithms::crear_raiz;
     using referee_scheduler::algorithms::es_meta;
@@ -223,8 +226,8 @@ namespace
 
         for (std::size_t i = 0; i < dia.n_arbitros(); ++i)
         {
-            comprobar(estado.arbitros[i].reservado == 0,
-                      "los bits reservados empiezan a cero");
+            comprobar(estado.arbitros[i].ganancia_acomulada_bits == 0,
+                      "la ganancia acumulada empieza a cero");
         }
 
         // La cola de capacidad no se usa, pero debe quedar limpia.
@@ -232,7 +235,7 @@ namespace
         {
             comprobar(estado.arbitros[i].sede_id == 0 &&
                           estado.arbitros[i].minuto_liberacion == 0 &&
-                          estado.arbitros[i].reservado == 0,
+                          estado.arbitros[i].ganancia_acomulada_bits == 0,
                       "las ranuras sobrantes deben quedar a cero");
         }
 
@@ -316,8 +319,8 @@ namespace
                   "el arbitro queda en la sede del partido");
         comprobar(estado_asignado[0].minuto_liberacion == 19 * 60,
                   "el arbitro queda libre al acabar el partido");
-        comprobar(estado_asignado[0].reservado == 0,
-                  "la asignacion no toca los bits reservados");
+        comprobar(estado_asignado[0].ganancia_acomulada_bits == 0,
+                  "con el objetivo tiempo la asignacion no toca la ganancia acumulada");
 
         // Hijo 1: dejar vacía una plaza secundaria. Cuesta su retribución y no
         // cambia el estado.
@@ -562,6 +565,103 @@ namespace
                   "el arbitro termina libre a las 13:00");
     }
 
+    /// Con `EquidadAcomulativa` la asignación actualiza la ganancia acumulada
+    /// del hijo y añade Delta P al coste; la plaza vacía no toca ni lo uno ni
+    /// lo otro.
+    void probar_equidad_acomulativa_en_transiciones()
+    {
+        Instancia instancia;
+        instancia.partidos.push_back(
+            partido(0, instante(2026, 11, 13, 18, 0),
+                    instante(2026, 11, 13, 19, 0), 10));
+        instancia.plazas.push_back(plaza(200, 0, Rol::Asistente, 1, 12.0));
+        instancia.arbitros.push_back(arbitro(
+            1, 1, 20, instante(2026, 11, 13, 9, 0),
+            instante(2026, 11, 13, 23, 0)));
+        instancia.sedes = {sede(10), sede(20)};
+
+        ProveedorFijo proveedor({0, 5, 5, 0});
+        const InstanciaDia dia = construir_dia(instancia, proveedor);
+
+        comprobar(dia.n_arbitros() == 1 && dia.n_plazas() == 1,
+                  "la instancia de prueba tiene un arbitro y una plaza");
+        if (dia.n_arbitros() != 1 || dia.n_plazas() != 1)
+        {
+            return;
+        }
+
+        // Unica plaza secundaria de 1200 centimos: beta > 0 calculada en la
+        // fase 2 de esta instancia.
+        comprobar(dia.beta > 0.0, "la jornada con una plaza tiene beta positivo");
+
+        Arena arena(dia.n_arbitros());
+        const std::uint32_t raiz = crear_raiz(arena, dia);
+        comprobar(arena.estado(raiz)[0].ganancia_acomulada_bits == 0,
+                  "la raiz empieza con ganancia 0");
+
+        ParametrosObjetivo parametros;
+        parametros.variante = VarianteObjetivo::EquidadAcomulativa;
+
+        std::vector<std::uint32_t> hijos;
+        generar_hijos(arena, dia, raiz, parametros, hijos);
+        comprobar(hijos.size() == 2,
+                  "debe haber un hijo de asignacion y otro de plaza vacia");
+        if (hijos.size() != 2)
+        {
+            return;
+        }
+
+        // Asignación: base de tiempo 141 (como en Tiempo) + Delta P.
+        // R = 1200 -> 60 bloques; G_post = 60 bloques.
+        const std::uint32_t asignado = hijos[0];
+        const std::int64_t base_tiempo = 141;
+        const std::int64_t esperado_penalizacion =
+            penalizacion_equidad_centimos(0, 60, dia.beta);
+        comprobar(esperado_penalizacion > 0,
+                  "la penalizacion de esta asignacion es positiva");
+        comprobar(arena.cabecera(asignado).coste_g ==
+                      base_tiempo + esperado_penalizacion,
+                  "el coste del hijo suma base de tiempo y Delta P");
+
+        const std::span<const EstadoArbitro> estado_asignado =
+            arena.estado(asignado);
+        comprobar(estado_asignado[0].ganancia_acomulada_bits == 60,
+                  "la asignacion guarda 60 bloques en la ganancia del arbitro");
+        comprobar(estado_asignado[0].sede_id == 0 &&
+                      estado_asignado[0].minuto_liberacion == 19 * 60,
+                  "la asignacion actualiza sede y minuto de liberacion");
+
+        // Plaza vacía: coste R = 1200, estado y ganancia intactos.
+        const std::uint32_t vacia = hijos[1];
+        comprobar(arena.cabecera(vacia).coste_g == 1200,
+                  "dejar vacia la secundaria cuesta su retribucion R");
+        const std::span<const EstadoArbitro> estado_vacio = arena.estado(vacia);
+        comprobar(estado_vacio[0].ganancia_acomulada_bits == 0,
+                  "dejar vacia la plaza no modifica la ganancia acumulada");
+
+        // El padre sigue intacto.
+        comprobar(arena.estado(raiz)[0].ganancia_acomulada_bits == 0,
+                  "generar hijos no modifica la ganancia del padre");
+
+        // Reconstrucción: el `coste_g` del hijo incluye el Delta P virtual,
+        // pero `SolucionDia::coste` debe devolver solo el coste operativo real.
+        const auto solucion_asignada = reconstruir_solucion(arena, dia, asignado);
+        comprobar(arena.cabecera(asignado).coste_g ==
+                      base_tiempo + esperado_penalizacion,
+                  "el coste_g de la meta suma base de tiempo y Delta P");
+        comprobar(solucion_asignada.coste == base_tiempo,
+                  "SolucionDia::coste descuenta Delta P y deja el coste operativo");
+        comprobar(solucion_asignada.decisiones.size() == 1 &&
+                      solucion_asignada.decisiones[0].arbitro_global == 1,
+                  "la reconstruccion conserva la asignacion");
+
+        // La rama vacía no tiene Delta P: coste_g y SolucionDia::coste coinciden.
+        const auto solucion_vacia = reconstruir_solucion(arena, dia, vacia);
+        comprobar(solucion_vacia.coste == 1200 &&
+                      arena.cabecera(vacia).coste_g == 1200,
+                  "la plaza vacia no genera penalizacion virtual");
+    }
+
     // ---------------------------------------------------------------------
     // Factibilidad estática y casos triviales
     // ---------------------------------------------------------------------
@@ -674,6 +774,7 @@ int main()
     probar_principal_sin_candidatos();
     probar_llegada_tarde();
     probar_reconstruccion();
+    probar_equidad_acomulativa_en_transiciones();
     probar_tiene_solucion_estatica();
     probar_centinela_de_vuelta();
 

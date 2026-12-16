@@ -89,7 +89,8 @@ namespace referee_scheduler::algorithms
         /// Solo aparecen los que tienen al menos una plaza.
         std::vector<MetricasArbitro> arbitros;
 
-        /// Suma de los costes de las jornadas con solución, en céntimos.
+        /// Suma de los costes operativos reales de las jornadas con solución,
+        /// en céntimos. No incluye la penalización virtual `Delta P`.
         std::int64_t coste_total_centimos = 0;
 
         /// Plazas de todas las jornadas.
@@ -107,6 +108,10 @@ namespace referee_scheduler::algorithms
         /// Retribución cubierta y perdida, en céntimos.
         std::int64_t retribucion_cubierta_centimos = 0;
         std::int64_t retribucion_perdida_centimos = 0;
+
+        /// Suma de la penalización virtual (`Delta P`) de las jornadas
+        /// (0 con `Tiempo`). Es información separada del coste real.
+        std::int64_t penalizacion_equidad_centimos = 0;
 
         /// Sumas de minutos de todas las jornadas.
         int minutos_viaje = 0;

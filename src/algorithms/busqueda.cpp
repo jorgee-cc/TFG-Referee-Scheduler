@@ -96,9 +96,10 @@ namespace referee_scheduler::algorithms
 
             if (es_meta(arena, dia, nodo))
             {
-                // Solución completa: su `coste_g` ya incluye viajes, esperas,
-                // retornos y plazas vacías. Se guarda como incumbente; el bucle
-                // seguirá solo si la frontera puede mejorarla.
+                // Solución completa: su `coste_g` incluye viajes, esperas,
+                // retornos, plazas vacías y la penalización virtual Delta P.
+                // Se guarda como incumbente; el bucle seguirá solo si la
+                // frontera puede mejorarla.
                 if (!hay_meta || coste_nodo < mejor)
                 {
                     mejor = coste_nodo;
@@ -146,11 +147,15 @@ namespace referee_scheduler::algorithms
         if (hay_meta)
         {
             resultado.hay_solucion = true;
-            resultado.coste = mejor;
             resultado.meta = meta;
+            // `mejor` es el coste de la meta con la penalización virtual Delta P
+            // (clave de la frontera); el coste público y el de la solución son
+            // solo el operativo real reconstruido.
+            resultado.coste_objetivo_centimos = mejor;
             resultado.solucion = reconstruir_solucion(arena, dia, meta);
-            assert(resultado.solucion->coste == resultado.coste &&
-                   "el coste reconstruido debe coincidir con el de la cabecera");
+            resultado.coste = resultado.solucion->coste;
+            assert(resultado.solucion->coste <= resultado.coste_objetivo_centimos &&
+                   "el coste operativo no puede superar al de la meta");
         }
 
         if (presupuesto_agotado)

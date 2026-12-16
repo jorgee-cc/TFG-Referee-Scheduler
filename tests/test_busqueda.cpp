@@ -3,7 +3,8 @@
 //
 // Se comprueba el coste exacto de casos construidos a mano, la causa de parada
 // (óptima, sin solución y presupuesto agotado), el día trivial sin plazas, el
-// rechazo de las variantes de equidad pendientes, el colapso de estados duplicados
+// rechazo de las variantes de equidad pendientes (solo `equidad-media`), la
+// búsqueda con `equidad-acomulativa`, el colapso de estados duplicados
 // (la razón de ser de `TablaEstados`) contra un recorrido exhaustivo sin
 // deduplicación y que los cubos de anchura mayor dan el mismo óptimo.
 // Es el ejecutable `referee_scheduler_busqueda_tests` de CTest.
@@ -28,6 +29,7 @@ namespace
 
     using referee_scheduler::algorithms::Arena;
     using referee_scheduler::algorithms::CausaParada;
+    using referee_scheduler::algorithms::EstadoArbitro;
     using referee_scheduler::algorithms::GrupoDia;
     using referee_scheduler::algorithms::InstanciaDia;
     using referee_scheduler::algorithms::Minutos;
@@ -226,16 +228,12 @@ namespace
         });
         const InstanciaDia dia = construir_dia(instancia, proveedor);
 
-        // Las variantes de equidad todavía no existen: el motor debe rechazarlas
-        // antes de crear la raíz.
-        const VarianteObjetivo pendientes[] = {
-            VarianteObjetivo::EquidadMedia,
-            VarianteObjetivo::EquidadAcomulativa,
-        };
-        for (const VarianteObjetivo variante : pendientes)
+        // Las variantes de equidad que todavía no existen: el motor debe
+        // rechazarlas antes de crear la raíz. `EquidadAcomulativa` ya está
+        // implementada y se prueba más abajo.
         {
             ParametrosObjetivo parametros;
-            parametros.variante = variante;
+            parametros.variante = VarianteObjetivo::EquidadMedia;
             Arena arena_equidad(dia.n_arbitros());
 
             bool lanzo = false;
@@ -248,7 +246,7 @@ namespace
                 lanzo = true;
             }
             comprobar(lanzo,
-                      "buscar_dijkstra rechaza las variantes pendientes");
+                      "buscar_dijkstra rechaza la variante equidad-media pendiente");
         }
 
         Arena arena(dia.n_arbitros());
@@ -258,6 +256,10 @@ namespace
                   "el dia de dos partidos tiene solucion optima");
         comprobar(resultado.hay_solucion, "debe haber solucion");
         comprobar(resultado.coste == 982, "el optimo son 982 centimos");
+        comprobar(resultado.coste_objetivo_centimos == 982 &&
+                      resultado.solucion.has_value() &&
+                      resultado.solucion->coste == resultado.coste,
+                  "con tiempo el coste objetivo coincide con el operativo");
         comprobar(resultado.solucion.has_value(), "la solucion debe reconstruirse");
 
         if (resultado.solucion)
@@ -287,6 +289,54 @@ namespace
         comprobar(resultado.nodos_expandidos <= resultado.estados_distintos,
                   "con cubos exactos cada estado se expande como mucho una vez");
         comprobar(resultado.milisegundos >= 0.0, "el tiempo medido no es negativo");
+
+        // --- Equidad acumulativa extremo a extremo ---------------------------
+        // Única ruta posible: el árbitro cubre las dos principales (R = 2000 y
+        // 2500 céntimos). beta = 70 / 2250^2 (R_min = 0, sin secundarias).
+        //   G: 0 -> 100 bloques (2000 céntimos) -> 225 bloques (4500 céntimos).
+        //   Delta P1 = floor(beta * 2000^2) = 55.
+        //   Delta P2 = floor(beta * (4500^2 - 2000^2)) = 224.
+        //   Coste objetivo de la meta = 982 + 279 = 1261; coste operativo
+        //   publicado y de la solución = 982.
+        {
+            ParametrosObjetivo parametros_equidad;
+            parametros_equidad.variante = VarianteObjetivo::EquidadAcomulativa;
+            Arena arena_equidad(dia.n_arbitros());
+            const ResultadoBusqueda resultado_equidad = buscar_dijkstra(
+                arena_equidad, dia, parametros_equidad);
+
+            comprobar(resultado_equidad.causa == CausaParada::Optima,
+                      "el dia con equidad-acomulativa se resuelve optimo");
+            comprobar(resultado_equidad.hay_solucion,
+                      "el dia con equidad-acomulativa tiene solucion");
+            comprobar(resultado_equidad.coste == 982,
+                      "el coste publicado es el operativo real (982), sin Delta P");
+            comprobar(resultado_equidad.coste_objetivo_centimos == 1261,
+                      "el coste objetivo de la meta suma 982 + 279 de Delta P");
+            comprobar(arena_equidad.cabecera(resultado_equidad.meta).coste_g ==
+                          1261,
+                      "coste_g de la meta sigue guardando coste real + Delta P");
+            comprobar(resultado_equidad.solucion.has_value(),
+                      "equidad-acomulativa reconstruye su solucion");
+
+            if (resultado_equidad.solucion)
+            {
+                comprobar(resultado_equidad.solucion->coste == 982,
+                          "SolucionDia::coste coincide con el coste operativo");
+                comprobar(resultado_equidad.solucion->decisiones.size() == 2 &&
+                              resultado_equidad.solucion->decisiones[0]
+                                      .arbitro_global == 7 &&
+                              resultado_equidad.solucion->decisiones[1]
+                                      .arbitro_global == 7,
+                          "las dos plazas las cubre el unico arbitro");
+            }
+
+            // El estado meta conserva la ganancia cuantizada final: 225 bloques.
+            const std::span<const EstadoArbitro> estado_meta =
+                arena_equidad.estado(resultado_equidad.meta);
+            comprobar(estado_meta[0].ganancia_acomulada_bits == 225,
+                      "la ganancia acumulada final son 225 bloques de 20 centimos");
+        }
     }
 
     // ---------------------------------------------------------------------

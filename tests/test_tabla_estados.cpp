@@ -44,12 +44,12 @@ namespace
 
     /// Registro de un árbitro del estado de prueba.
     EstadoArbitro registro(std::uint32_t sede, std::uint32_t minuto,
-                           std::uint32_t reservado = 0)
+                           std::uint32_t ganancia = 0)
     {
         EstadoArbitro estado{};
         estado.sede_id = sede;
         estado.minuto_liberacion = minuto;
-        estado.reservado = reservado;
+        estado.ganancia_acomulada_bits = ganancia;
         return estado;
     }
 
@@ -113,13 +113,17 @@ namespace
                   "el nivel 2 tiene su propio nodo");
 
         // Un cambio en cualquier bit significativo cambia el estado. Los bits
-        // `reservado` cuentan: si algún día se usan, dos estados no se confunden.
+        // de `ganancia_acomulada_bits` cuentan (forman parte de los 32 bits
+        // comparados): dos caminos con iguales sedes y minutos pero distinto
+        // reparto económico son estados independientes.
         const std::uint32_t otra_sede = crear_nodo(arena, 1, 500, registro(4, 600), r1, r2);
         comprobar(tabla.mejorar(arena, otra_sede),
                   "un arbitro en otra sede es un estado distinto");
-        const std::uint32_t reservado = crear_nodo(arena, 1, 500, registro(1, 600, 7), r1, r2);
-        comprobar(tabla.mejorar(arena, reservado),
-                  "un bit reservado distinto es un estado distinto");
+        const std::uint32_t ganancia = crear_nodo(arena, 1, 500, registro(1, 600, 7), r1, r2);
+        comprobar(tabla.mejorar(arena, ganancia),
+                  "una ganancia acumulada distinta es un estado distinto");
+        comprobar(tabla.nodo(arena, 1, arena.estado(nodo)) == nodo,
+                  "la ganancia distinta no pisa el estado original");
         comprobar(tabla.size() == 4, "la tabla tiene ya cuatro estados");
     }
 

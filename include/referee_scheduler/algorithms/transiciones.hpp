@@ -34,7 +34,8 @@ namespace referee_scheduler::algorithms
     ///    partido: así `coste_asignar` reconoce que todavía no ha salido de casa;
     ///  - libre desde `ArbitroDia::primer_inicio`, el primer minuto en que puede
     ///    **arbitrar** (no la hora de salida);
-    ///  - con los bits reservados a cero.
+    ///  - con la ganancia acumulada a cero (el campo existe en el estado, pero
+    ///    solo lo alimenta la variante `EquidadAcomulativa`).
     ///
     /// Las ranuras `[n_arbitros, kMaxArbitros)` quedan a cero; la arena no las
     /// copia, pero mantenerlas limpias hace que el estado sea reproducible.
@@ -102,13 +103,16 @@ namespace referee_scheduler::algorithms
 
     /// Solución completa de una jornada.
     ///
-    /// `coste` es el `coste_g` de la meta; ya incluye todos los viajes, esperas,
-    /// retornos y retribuciones perdidas. `decisiones` tiene exactamente
-    /// `n_plazas()` entradas, en el mismo orden cronológico que
-    /// `InstanciaDia::plazas`.
+    /// `coste` es el **coste operativo real**: viajes, esperas, retornos y
+    /// retribuciones de plazas vacías, en céntimos enteros. No incluye la
+    /// penalización virtual `Delta P` de `EquidadAcomulativa`: esa penalización
+    /// solo vive dentro de `coste_g` en los nodos de búsqueda (ordena la
+    /// frontera) y se descuenta al reconstruir la solución.
+    /// `decisiones` tiene exactamente `n_plazas()` entradas, en el mismo orden
+    /// cronológico que `InstanciaDia::plazas`.
     struct SolucionDia
     {
-        /// Coste acumulado de la meta, en céntimos.
+        /// Coste operativo real de la jornada, en céntimos.
         std::int64_t coste = 0;
 
         /// Una decisión por plaza, en el orden cronológico de `InstanciaDia::plazas`.
@@ -121,10 +125,17 @@ namespace referee_scheduler::algorithms
     /// con `nivel = p + 1` guarda la decisión de `plazas[p]`. La salida queda en
     /// orden cronológico y con los ids globales listos para el resultado final.
     ///
+    /// El `coste` resultante es el operativo real: parte del `coste_g` de la
+    /// meta (que suma coste operativo + penalización virtual `Delta P`) y resta
+    /// la penalización entera aplicada en cada transición del camino ganador.
+    /// Cada `Delta P` se recalcula desde `ganancia_previa_bits` (estado del
+    /// padre) y `ganancia_posterior_bits` (estado del hijo) con `dia.beta`; con
+    /// `Tiempo` ambos bits son 0 y la resta es nula.
+    ///
     /// @param arena Arena que contiene la cadena de nodos.
     /// @param dia Instancia del día.
     /// @param meta Nodo completo (`es_meta(arena, dia, meta) == true`).
-    /// @return Coste de la meta y una decisión por plaza.
+    /// @return Coste operativo real y una decisión por plaza.
     SolucionDia reconstruir_solucion(const Arena &arena,
                                      const InstanciaDia &dia,
                                      std::uint32_t meta);
@@ -141,7 +152,9 @@ namespace referee_scheduler::algorithms
         ///     `d(sede_plaza, domicilio)` y `d(sede_actual, domicilio)`;
         ///  3. llama a `coste_asignar`, que decide factibilidad y coste;
         ///  4. copia el estado del padre, parchea solo el registro `c` con
-        ///     (`sede_plaza`, `minuto_fin`) y crea el nodo.
+        ///     (`sede_plaza`, `minuto_fin`) y, si la variante es
+        ///     `EquidadAcomulativa`, acumula su retribución en
+        ///     `ganancia_acomulada_bits` con saturación a 2047; crea el nodo.
         ///
         /// Después intenta la rama de plaza vacía. La principal no la tiene:
         /// `coste_dejar_vacia` devuelve `nullopt` y el nodo se queda sin hijos.
@@ -221,7 +234,8 @@ namespace referee_scheduler::algorithms
 
                 const auto coste = coste_asignar(
                     parametros, actual, static_cast<int>(arbitro.domicilio),
-                    plaza.minuto_inicio, viaje, retorno_nuevo, retorno_anterior);
+                    plaza.minuto_inicio, viaje, retorno_nuevo, retorno_anterior,
+                    plaza.retribucion_centimos, dia.beta);
 
                 if (!coste)
                 {
@@ -247,7 +261,16 @@ namespace referee_scheduler::algorithms
                 nuevo.sede_id = plaza.sede;
                 nuevo.minuto_liberacion =
                     static_cast<std::uint32_t>(plaza.minuto_fin);
-                nuevo.reservado = 0;
+
+                // La ganancia acumulada solo se alimenta con la variante de
+                // equidad acumulativa. Con Tiempo (y EquidadMedia) el campo se
+                // queda como estaba (cero), de modo que la búsqueda actual no
+                // cambia ni en estados ni en poda. La rama de plaza vacía no
+                // asigna a nadie y tampoco la toca.
+                if (parametros.variante == VarianteObjetivo::EquidadAcomulativa)
+                {
+                    acumular_ganancia_bits(nuevo, plaza.retribucion_centimos);
+                }
                 arena.estado(hijo)[arbitro_id] = nuevo;
 
                 consumir(hijo);

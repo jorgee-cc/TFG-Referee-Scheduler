@@ -4,10 +4,12 @@
 // Hay tres variantes:
 //  - `Tiempo` (implementada y por defecto): cobra el tiempo consumido (viaje,
 //    espera y ajuste del retorno a casa) más un épsilon por asignación, y la
-//    retribución perdida cuando se abandona una plaza secundaria.
-//  - `EquidadMedia` y `EquidadAcomulativa` (pendientes de diseño e
-//    implementación): huecos reservados para las dos fórmulas de equidad, que
-//    se compararán estadísticamente con la actual.
+//    retribución perdida al abandonar una plaza secundaria.
+//  - `EquidadAcomulativa` (implementada): igual que `Tiempo` más la penalización
+//    parabólica marginal Delta P al asignar plazas, calculada desde la ganancia
+//    acumulada cuantizada del estado (ver `equidad_acomulativa.hpp`).
+//  - `EquidadMedia` (pendiente de diseño e implementación): hueco reservado para
+//    la otra fórmula de equidad.
 //
 // Toda variante debe respetar las mismas invariantes para que Dijkstra siga
 // siendo aplicable:
@@ -27,6 +29,7 @@
 #include <optional>
 #include <string_view>
 
+#include "referee_scheduler/algorithms/equidad_acomulativa.hpp"
 #include "referee_scheduler/algorithms/estado.hpp"
 #include "referee_scheduler/domain/plaza.hpp"
 
@@ -35,9 +38,9 @@ namespace referee_scheduler::algorithms
 
     /// Variante de la función objetivo.
     ///
-    /// `Tiempo` es la fórmula actual. `EquidadMedia` y `EquidadAcomulativa`
-    /// son los huecos reservados para las dos fórmulas de equidad: todavía no
-    /// están implementadas.
+    /// `Tiempo` es la fórmula base. `EquidadMedia` es un hueco reservado para la
+    /// otra fórmula de equidad (todavía no implementada); `EquidadAcomulativa`
+    /// añade la penalización parabólica sobre la ganancia acumulada.
     enum class VarianteObjetivo
     {
         /// Fórmula actual: tiempo consumido + retribución perdida.
@@ -46,7 +49,7 @@ namespace referee_scheduler::algorithms
         /// Fórmula de equidad por media, pendiente de diseño e implementación.
         EquidadMedia,
 
-        /// Fórmula de equidad acumulativa, pendiente de diseño e implementación.
+        /// Fórmula de equidad acumulativa: tiempo + penalización parabólica Delta P.
         EquidadAcomulativa,
     };
 
@@ -60,10 +63,10 @@ namespace referee_scheduler::algorithms
         switch (variante)
         {
         case VarianteObjetivo::Tiempo:
+        case VarianteObjetivo::EquidadAcomulativa:
             return true;
         case VarianteObjetivo::EquidadMedia:
-        case VarianteObjetivo::EquidadAcomulativa:
-            // TODO(equidad): devolver true al implementar cada fórmula.
+            // TODO(equidad-media): devolver true al implementar la fórmula.
             return false;
         }
         return false;
@@ -287,7 +290,9 @@ namespace referee_scheduler::algorithms
         int,
         int,
         int,
-        int) noexcept
+        int,
+        std::int64_t,
+        double) noexcept
     {
         assert(false && "la variante equidad-media aun no esta implementada");
         return std::nullopt;
@@ -295,23 +300,46 @@ namespace referee_scheduler::algorithms
 
     /// Coste de asignar una plaza con la variante `EquidadAcomulativa`.
     ///
-    /// TODO(equidad-acomulativa): fórmula pendiente de diseño e implementación.
-    /// Se deja el punto de extensión para que el despachador y los tests ya
-    /// distingan las variantes. La variante se valida antes de arrancar la
-    /// búsqueda (`variante_disponible`), así que esta función no debería
-    /// ejecutarse nunca mientras siga pendiente.
+    /// Es el coste de `Tiempo` (viaje, espera, ajuste telescópico de retorno y
+    /// épsilon; con el primer partido desde casa en su régimen propio) más la
+    /// penalización parabólica marginal `Delta P` de la asignación, en céntimos
+    /// enteros:
+    ///
+    ///     Delta P = floor(beta * (G_posterior^2 - G_previa^2))
+    ///
+    /// donde `G_previa` y `G_posterior` se reconstruyen en céntimos desde los
+    /// 11 bits de `ganancia_acomulada_bits` (antes y después de esta plaza, con
+    /// redondeo a bloques de 20 céntimos y saturación a 2047) mediante
+    /// `penalizacion_equidad_centimos`. Si la transición base es infactible,
+    /// devuelve `std::nullopt` igual que `Tiempo`.
+    ///
+    /// Como `G_posterior >= G_previa`, `Delta P >= 0` y el coste de la arista
+    /// sigue siendo `>= epsilon`.
+    ///
+    /// @param retribucion_centimos Retribución de la plaza asignada, en céntimos.
+    /// @param beta Constante de equidad de la jornada (`InstanciaDia::beta`).
     inline std::optional<std::int64_t> coste_asignar_equidad_acomulativa(
-        const ParametrosObjetivo &,
-        const EstadoArbitro &,
-        int,
-        int,
-        int,
-        int,
-        int) noexcept
+        const ParametrosObjetivo &parametros,
+        const EstadoArbitro &arbitro,
+        int domicilio,
+        int minuto_inicio_plaza,
+        int tiempo_viaje,
+        int retorno_nuevo,
+        int retorno_anterior,
+        std::int64_t retribucion_centimos,
+        double beta) noexcept
     {
-        assert(false &&
-               "la variante equidad-acomulativa aun no esta implementada");
-        return std::nullopt;
+        const std::optional<std::int64_t> coste_base = coste_asignar_tiempo(
+            parametros, arbitro, domicilio, minuto_inicio_plaza, tiempo_viaje,
+            retorno_nuevo, retorno_anterior);
+        if (!coste_base)
+        {
+            return std::nullopt;
+        }
+
+        const std::int64_t penalizacion =
+            penalizacion_equidad_centimos(arbitro, retribucion_centimos, beta);
+        return *coste_base + penalizacion;
     }
 
     /// Coste de asignar una plaza, según la variante elegida.
@@ -327,6 +355,10 @@ namespace referee_scheduler::algorithms
     /// @param tiempo_viaje        d(sede_actual, sede_plaza), de la matriz.
     /// @param retorno_nuevo       d(sede_plaza, domicilio), de la matriz.
     /// @param retorno_anterior    d(sede_actual, domicilio), de la matriz.
+    /// @param retribucion_centimos Retribución de la plaza, en céntimos (solo la
+    ///                             usa `EquidadAcomulativa`).
+    /// @param beta                Constante de equidad de la jornada (solo la
+    ///                             usa `EquidadAcomulativa`).
     ///
     /// @return Coste en céntimos o `std::nullopt` si la transición no es
     ///         factible.
@@ -337,7 +369,9 @@ namespace referee_scheduler::algorithms
         int minuto_inicio_plaza,
         int tiempo_viaje,
         int retorno_nuevo,
-        int retorno_anterior) noexcept
+        int retorno_anterior,
+        std::int64_t retribucion_centimos,
+        double beta) noexcept
     {
         switch (parametros.variante)
         {
@@ -348,11 +382,13 @@ namespace referee_scheduler::algorithms
         case VarianteObjetivo::EquidadMedia:
             return coste_asignar_equidad_media(
                 parametros, arbitro, domicilio, minuto_inicio_plaza,
-                tiempo_viaje, retorno_nuevo, retorno_anterior);
+                tiempo_viaje, retorno_nuevo, retorno_anterior,
+                retribucion_centimos, beta);
         case VarianteObjetivo::EquidadAcomulativa:
             return coste_asignar_equidad_acomulativa(
                 parametros, arbitro, domicilio, minuto_inicio_plaza,
-                tiempo_viaje, retorno_nuevo, retorno_anterior);
+                tiempo_viaje, retorno_nuevo, retorno_anterior,
+                retribucion_centimos, beta);
         }
         return std::nullopt;
     }
@@ -395,25 +431,26 @@ namespace referee_scheduler::algorithms
 
     /// Coste de dejar una plaza sin cubrir con la variante `EquidadAcomulativa`.
     ///
-    /// TODO(equidad-acomulativa): fórmula pendiente de diseño e implementación.
-    /// Debe mantener la prohibición de abandonar una plaza principal y la
-    /// invariante de coste no negativo.
+    /// Dejar vacía una plaza no asigna a ningún árbitro, así que no modifica
+    /// ningún estado y no genera penalización (`Delta P = 0`). El coste es
+    /// exactamente el de `Tiempo`: prohibido para una principal (`nullopt`) y
+    /// la retribución íntegra `R` para una secundaria.
     inline std::optional<std::int64_t>
     coste_dejar_vacia_equidad_acomulativa(
         const ParametrosObjetivo &,
-        domain::Rol,
-        std::int64_t) noexcept
+        domain::Rol rol,
+        std::int64_t retribucion_centimos) noexcept
     {
-        assert(false &&
-               "la variante equidad-acomulativa aun no esta implementada");
-        return std::nullopt;
+        return coste_dejar_vacia_tiempo(rol, retribucion_centimos);
     }
 
     /// Coste de dejar una plaza sin cubrir, según la variante elegida.
     ///
-    /// Para `Tiempo` una plaza principal devuelve `nullopt` y cualquier otra
-    /// paga su retribución. Las variantes futuras pueden cambiar la fórmula,
-    /// pero deben mantener la prohibición de dejar vacía una principal.
+    /// Para `Tiempo` y `EquidadAcomulativa` una plaza principal devuelve
+    /// `nullopt` y cualquier otra paga su retribución `R` (sin `Delta P` porque
+    /// no cambia ningún estado). Las variantes futuras pueden cambiar la
+    /// fórmula, pero deben mantener la prohibición de dejar vacía una
+    /// principal.
     inline std::optional<std::int64_t> coste_dejar_vacia(
         const ParametrosObjetivo &parametros,
         domain::Rol rol,

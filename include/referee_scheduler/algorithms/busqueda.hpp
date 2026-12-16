@@ -85,8 +85,16 @@ namespace referee_scheduler::algorithms
         /// ¿Se encontró alguna solución completa?
         bool hay_solucion = false;
 
-        /// Coste de la solución en céntimos (0 si no hay solución).
+        /// Coste operativo real de la solución en céntimos (0 si no hay
+        /// solución). Excluye la penalización virtual `Delta P` de
+        /// `EquidadAcomulativa`, que solo se usa para ordenar la búsqueda.
         std::int64_t coste = 0;
+
+        /// Coste de la meta según el criterio de búsqueda: el `coste_g` de la
+        /// meta, es decir, coste operativo real + penalización virtual `Delta P`
+        /// acumulada (0 si no hay solución). No es el coste que se publica como
+        /// real; sirve para depurar y comprobar la relación con `coste`.
+        std::int64_t coste_objetivo_centimos = 0;
 
         /// Nodo meta de la mejor solución, o `kSinNodo`.
         std::uint32_t meta = kSinNodo;
@@ -136,9 +144,12 @@ namespace referee_scheduler::algorithms
     /// Resuelve un día con Dijkstra sobre el árbol de decisiones.
     ///
     /// El grafo se explora nivel a nivel (una plaza por nivel) desde la raíz que
-    /// crea `crear_raiz`. Devuelve la solución de coste mínimo o el motivo por el
-    /// que no la hay. El coste de la meta ya incluye todos los viajes, esperas,
-    /// retornos y las retribuciones de las plazas secundarias que se dejan vacías.
+    /// crea `crear_raiz`. Los nodos ordenan la frontera por `coste_g`, que es el
+    /// coste operativo real más la penalización virtual `Delta P` acumulada.
+    /// `ResultadoBusqueda::coste` y `resultado.solucion->coste` son solo el
+    /// coste operativo real (viajes, esperas, retornos y retribuciones de
+    /// plazas secundarias vacías); `coste_objetivo_centimos` conserva el coste
+    /// de la meta con la penalización virtual.
     ///
     /// @param arena Arena **vacía** construida con `dia.n_arbitros()` árbitros;
     ///              es donde se crean todos los nodos de la búsqueda.

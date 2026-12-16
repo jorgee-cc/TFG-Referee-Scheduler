@@ -183,6 +183,19 @@ namespace referee_scheduler::algorithms
         /// orden en que el cargador haya metido partidos y plazas.
         std::vector<PlazaDia> plazas;
 
+        /// Constante de equidad de la jornada, calculada una vez en el
+        /// preprocesamiento (antes de buscar) a partir de las retribuciones de
+        /// `plazas`:
+        ///     R_media = media de retribucion_centimos de todas las plazas
+        ///     R_min   = minima retribucion_centimos de las plazas secundarias
+        ///               (0.0 si no hay ninguna)
+        ///     G_ref   = 3 * R_media
+        ///     beta    = min(70 / R_media^2, 0.5 / (2 * G_ref + R_min))
+        /// Vale 0.0 si no hay plazas o R_media <= 0. Solo la usara la variante
+        /// EquidadAcomulativa; se calcula siempre para no depender de la
+        /// variante y que el resto de variantes ignore el campo.
+        double beta = 0.0;
+
         /// Candidatos de todas las plazas en formato CSR (fase 5): los de la
         /// plaza `p` ocupan `[offset_candidatos[p], offset_candidatos[p + 1])`.
         ///

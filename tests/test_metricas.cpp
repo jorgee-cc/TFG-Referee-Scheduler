@@ -30,6 +30,7 @@ namespace
     using referee_scheduler::algorithms::Minutos;
     using referee_scheduler::algorithms::PlazaDia;
     using referee_scheduler::algorithms::SolucionDia;
+    using referee_scheduler::algorithms::VarianteObjetivo;
     using referee_scheduler::algorithms::calcular_metricas;
     using referee_scheduler::domain::Rol;
 
@@ -155,6 +156,8 @@ int main()
               "retribución cubierta");
     comprobar(metricas.retribucion_perdida_centimos == 2000,
               "retribución perdida");
+    comprobar(metricas.penalizacion_equidad_centimos == 0,
+              "con tiempo no hay penalización de equidad");
     comprobar(metricas.coste_tiempo_centimos == 982, "coste de tiempo");
 
     comprobar(metricas.minutos_viaje == 30, "minutos de viaje del día");
@@ -176,6 +179,40 @@ int main()
                     "tarifa del árbitro");
     comprobar_aprox(metricas.euros_por_hora, 75.0 / (205.0 / 60.0),
                     "tarifa del día");
+
+    // --- Desglose con equidad-acomulativa ---------------------------------
+    // Mismo recorrido con beta = 1/1024 (potencia de dos, aritmética exacta).
+    // El árbitro 7 cubre las plazas 1000 (R=4500) y 1001 (R=3000):
+    //   G: 0 -> 225 bloques (4500 céntimos) -> 375 bloques (7500 céntimos).
+    //   Delta P1 = floor(4500^2 / 1024) = 19775.
+    //   Delta P2 = floor((7500^2 - 4500^2) / 1024) = 35156.
+    //   Total Delta P = 54931 (virtual, fuera de SolucionDia::coste).
+    // El coste operativo de la solución es 2982 (982 de tiempo + 2000 perdidos);
+    // el coste objetivo de búsqueda sería 2982 + 54931 = 57913.
+    // El coste de tiempo puro debe seguir siendo 982.
+    {
+        InstanciaDia dia_equidad = construir_dia();
+        dia_equidad.beta = 1.0 / 1024.0;
+        SolucionDia solucion_equidad = construir_solucion();
+        solucion_equidad.coste = 2982; // solo coste operativo real
+
+        const MetricasJornada metricas_equidad =
+            calcular_metricas(dia_equidad, solucion_equidad,
+                              VarianteObjetivo::EquidadAcomulativa);
+
+        comprobar(metricas_equidad.penalizacion_equidad_centimos == 54931,
+                  "penalización virtual reconstruida desde los bits");
+        comprobar(metricas_equidad.retribucion_perdida_centimos == 2000,
+                  "retribución perdida con equidad");
+        comprobar(metricas_equidad.coste_tiempo_centimos == 982,
+                  "con equidad el coste de tiempo vuelve a ser solo 982");
+        comprobar(metricas_equidad.coste_tiempo_centimos + 2000 ==
+                      solucion_equidad.coste,
+                  "el coste operativo real suma tiempo y retribución perdida");
+        comprobar(solucion_equidad.coste + metricas_equidad.penalizacion_equidad_centimos ==
+                      2982 + 54931,
+                  "la penalización virtual queda fuera del coste de la solución");
+    }
 
     if (fallos != 0)
     {
