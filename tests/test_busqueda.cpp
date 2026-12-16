@@ -3,9 +3,9 @@
 //
 // Se comprueba el coste exacto de casos construidos a mano, la causa de parada
 // (óptima, sin solución y presupuesto agotado), el día trivial sin plazas, el
-// colapso de estados duplicados (la razón de ser de `TablaEstados`) contra un
-// recorrido exhaustivo sin deduplicación y que los cubos de anchura mayor dan el
-// mismo óptimo.
+// rechazo de las variantes de equidad pendientes, el colapso de estados duplicados
+// (la razón de ser de `TablaEstados`) contra un recorrido exhaustivo sin
+// deduplicación y que los cubos de anchura mayor dan el mismo óptimo.
 // Es el ejecutable `referee_scheduler_busqueda_tests` de CTest.
 
 #include <algorithm>
@@ -15,6 +15,7 @@
 #include <iostream>
 #include <limits>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -34,6 +35,7 @@ namespace
     using referee_scheduler::algorithms::ParametrosObjetivo;
     using referee_scheduler::algorithms::ProveedorDistancias;
     using referee_scheduler::algorithms::ResultadoBusqueda;
+    using referee_scheduler::algorithms::VarianteObjetivo;
     using referee_scheduler::algorithms::agrupar_por_dia;
     using referee_scheduler::algorithms::buscar_dijkstra;
     using referee_scheduler::algorithms::construir_instancia_dia;
@@ -223,6 +225,31 @@ namespace
             5, 5, 0,
         });
         const InstanciaDia dia = construir_dia(instancia, proveedor);
+
+        // Las variantes de equidad todavía no existen: el motor debe rechazarlas
+        // antes de crear la raíz.
+        const VarianteObjetivo pendientes[] = {
+            VarianteObjetivo::EquidadMedia,
+            VarianteObjetivo::EquidadAcomulativa,
+        };
+        for (const VarianteObjetivo variante : pendientes)
+        {
+            ParametrosObjetivo parametros;
+            parametros.variante = variante;
+            Arena arena_equidad(dia.n_arbitros());
+
+            bool lanzo = false;
+            try
+            {
+                (void)buscar_dijkstra(arena_equidad, dia, parametros);
+            }
+            catch (const std::invalid_argument &)
+            {
+                lanzo = true;
+            }
+            comprobar(lanzo,
+                      "buscar_dijkstra rechaza las variantes pendientes");
+        }
 
         Arena arena(dia.n_arbitros());
         const ResultadoBusqueda resultado = buscar_dijkstra(arena, dia);

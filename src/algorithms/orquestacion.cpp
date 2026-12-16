@@ -27,9 +27,11 @@ namespace referee_scheduler::algorithms
         /// Solución en la que todas las plazas quedan vacías.
         ///
         /// Es válida cuando no hay ninguna plaza principal (día sin plazas o
-        /// solo con secundarias). El coste es la suma de las retribuciones que
-        /// se pierden; el generador de hijos haría exactamente lo mismo.
-        SolucionDia solucion_todas_vacias(const InstanciaDia &dia)
+        /// solo con secundarias). El coste lo decide `coste_dejar_vacia`; con
+        /// la variante actual es la suma de las retribuciones que se pierden y
+        /// el generador de hijos haría exactamente lo mismo.
+        SolucionDia solucion_todas_vacias(const InstanciaDia &dia,
+                                          const ParametrosObjetivo &parametros)
         {
             SolucionDia solucion;
             solucion.coste = 0;
@@ -46,7 +48,14 @@ namespace referee_scheduler::algorithms
                 decision.arbitro_global = -1;
                 solucion.decisiones.push_back(decision);
 
-                solucion.coste += plaza.retribucion_centimos;
+                const auto coste = coste_dejar_vacia(
+                    parametros, plaza.rol, plaza.retribucion_centimos);
+                assert(coste.has_value() &&
+                       "no se puede dejar vacia una plaza principal");
+                if (coste)
+                {
+                    solucion.coste += *coste;
+                }
             }
 
             return solucion;
@@ -113,6 +122,14 @@ namespace referee_scheduler::algorithms
         const ParametrosObjetivo &parametros,
         const OpcionesBusqueda &opciones_busqueda)
     {
+        // No se construye ningún día ni se llama a OSRM si la variante elegida
+        // todavía no existe: el error debe ser inmediato y claro.
+        if (!variante_disponible(parametros.variante))
+        {
+            throw std::invalid_argument(
+                "la variante de objetivo seleccionada aun no esta implementada");
+        }
+
         ResumenEjecucion resumen;
         resumen.arbitros_en_instancia = instancia.arbitros.size();
 
@@ -163,7 +180,7 @@ namespace referee_scheduler::algorithms
                 // Sin árbitros solo se puede resolver si no hay principales.
                 if (tiene_solucion_estatica(dia))
                 {
-                    SolucionDia solucion = solucion_todas_vacias(dia);
+                    SolucionDia solucion = solucion_todas_vacias(dia, parametros);
                     jornada.busqueda.causa = CausaParada::Optima;
                     jornada.busqueda.hay_solucion = true;
                     jornada.busqueda.coste = solucion.coste;

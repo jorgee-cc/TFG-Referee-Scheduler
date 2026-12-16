@@ -1,4 +1,4 @@
-// Implementación del motor de Dijkstra (paso 4/6).
+// Implementación del motor de Dijkstra.
 //
 // El bucle es deliberadamente corto: toda la lógica de coste está en
 // `objetivo.hpp` y en el generador de hijos (`transiciones.hpp`), y toda la
@@ -9,6 +9,7 @@
 #include <cassert>
 #include <chrono>
 #include <limits>
+#include <stdexcept>
 
 namespace referee_scheduler::algorithms
 {
@@ -23,6 +24,14 @@ namespace referee_scheduler::algorithms
         assert(arena.nodos_creados() == 0 && "la arena de la busqueda debe estar vacia");
         assert(opciones.max_nodos > 0 && "el presupuesto de nodos debe ser positivo");
         assert(opciones.anchura_cubo > 0 && "la anchura de los cubos debe ser positiva");
+
+        // La variante debe estar implementada antes de construir la raíz: una
+        // fórmula pendiente no puede resolver nada y no debe consumir memoria.
+        if (!variante_disponible(parametros.variante))
+        {
+            throw std::invalid_argument(
+                "la variante de objetivo seleccionada aun no esta implementada");
+        }
 
         const auto inicio_reloj = std::chrono::steady_clock::now();
 
@@ -103,7 +112,7 @@ namespace referee_scheduler::algorithms
             // determinista (candidatos ascendentes y después la plaza vacía) y
             // cada uno pasa por la tabla antes de entrar en la frontera.
             generar_hijos(arena, dia, nodo, parametros, [&](std::uint32_t hijo)
-            {
+                          {
                 const std::int64_t coste_hijo = arena.cabecera(hijo).coste_g;
 
                 // Cota del incumbente: un hijo que ya cuesta lo mismo o más que
@@ -129,8 +138,7 @@ namespace referee_scheduler::algorithms
                 if (abierta.size() > resultado.max_abierta)
                 {
                     resultado.max_abierta = abierta.size();
-                }
-            });
+                } });
         }
 
         // --- Cierre: reconstruir la solución y recoger métricas ---

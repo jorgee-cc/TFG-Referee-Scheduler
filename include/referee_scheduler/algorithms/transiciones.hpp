@@ -175,6 +175,8 @@ namespace referee_scheduler::algorithms
             assert(arena.n_arbitros() == dia.n_arbitros());
             assert(nodo < arena.nodos_creados());
             assert(dia.n_arbitros() <= kMaxArbitros);
+            assert(variante_disponible(parametros.variante) &&
+                   "la variante de objetivo debe estar implementada");
 
             const CabeceraNodo cab = arena.cabecera(nodo);
             assert(cab.nivel < dia.n_plazas() &&
@@ -254,7 +256,7 @@ namespace referee_scheduler::algorithms
             // 2. Rama de dejar la plaza vacía. Las principales no la tienen
             //    (`coste_dejar_vacia` devuelve `nullopt`), así que un nodo con
             //    una principal imposible se queda sin hijos y muere.
-            if (const auto coste = coste_dejar_vacia(plaza.rol,
+            if (const auto coste = coste_dejar_vacia(parametros, plaza.rol,
                                                      plaza.retribucion_centimos))
             {
                 CabeceraNodo cab_hijo;

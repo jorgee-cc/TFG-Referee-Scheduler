@@ -224,6 +224,29 @@ micro-optimización; (b) la tabla deduplica de verdad (196 063 estados frente a 
 129 confirma que el camino de «nodo superado» se usa); (c) la lista abierta ocupa dos órdenes de
 magnitud menos que la arena, así que su estructura no es el problema hoy.
 
+### Millones de nodos con poca RAM (`data/instances/`)
+
+El coste de la arena lo fija `24 + 4·n_árbitros` B por nodo, así que la palanca para explorar
+millones de nodos sin agotar la RAM es **reducir el número de árbitros**, no el de plazas. Dos
+instancias del repositorio lo miden con OSRM real y `--max-nodos 20000000`:
+
+| instancia | plazas | nodos creados | estados | causa | arena / tabla | tiempo | RSS |
+|---|---|---|---|---|---|---|---|
+| `ejemplo_millones_nodos.json` | 21 | 10 974 852 | 3 364 773 | `Optima` | 1 023,8 / 128,0 MB | 5,0 s | 1,22 GB |
+| `ejemplo_millones_nodos_presupuesto.json` | 36 | 20 000 000 | 5 602 397 | `PresupuestoAgotado` | 2 047,5 / 256,0 MB | 14,9 s | 2,27 GB |
+
+Ambas usan 8 árbitros (nodo de 56 B) y todas las plazas con 8 candidatos. Tres observaciones:
+
+1. **El doblez de bloques importa**: la arena duplica el vector de bloques de 64 KiB, así que
+   `memoria_reservada()` puede llegar a ~2× los bytes de los nodos en uso (20 M nodos → 2,05 GB).
+   Para presupuestar RAM hay que mirar `memoria_arena`, no `nodos_creados × 56`.
+2. **La tabla es un orden de magnitud menor** que la arena en estos casos (128 MB frente a 1 GB;
+   256 MB frente a 2 GB).
+3. **Agotar presupuesto implica no haber encontrado meta**: con `anchura_cubo == 1`, la primera meta
+   se extrae justo cuando el mínimo de la frontera llega a su coste, o sea después de expandir todo
+   lo más barato. Por eso la instancia de 36 plazas termina sin solución y la de 21, que sí cabe en
+   el presupuesto, termina `Optima` con 11 M de nodos.
+
 ### Ideas, por orden de impacto esperado
 
 1. **Poda dentro del generador**, no después de crear el nodo: hoy cada hijo se crea en la arena

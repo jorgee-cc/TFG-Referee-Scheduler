@@ -1,8 +1,9 @@
 // Pruebas de `algorithms::objetivo.hpp`: conversión de euros a céntimos, primer
 // desplazamiento desde el domicilio (puede salir antes de su disponibilidad),
 // espera en ruta, ajuste del viaje de retorno (positivo y negativo), llegada
-// tarde como transición infactible y coste de dejar plazas vacías. Es el
-// ejecutable `referee_scheduler_objetivo_tests` de CTest.
+// tarde como transición infactible, coste de dejar plazas vacías y selección de
+// la variante del objetivo (`tiempo`, `equidad-media` y `equidad-acomulativa`
+// pendientes). Es el ejecutable `referee_scheduler_objetivo_tests` de CTest.
 
 #include <cstdint>
 #include <iostream>
@@ -14,9 +15,13 @@ namespace {
 
 using referee_scheduler::algorithms::EstadoArbitro;
 using referee_scheduler::algorithms::ParametrosObjetivo;
+using referee_scheduler::algorithms::VarianteObjetivo;
 using referee_scheduler::algorithms::a_centimos;
 using referee_scheduler::algorithms::coste_asignar;
 using referee_scheduler::algorithms::coste_dejar_vacia;
+using referee_scheduler::algorithms::nombre_variante;
+using referee_scheduler::algorithms::variante_desde_texto;
+using referee_scheduler::algorithms::variante_disponible;
 using referee_scheduler::domain::Rol;
 
 int fallos = 0;
@@ -150,17 +155,45 @@ int main() {
     }
 
     // --- Plazas sin cubrir -------------------------------------------------
-    comprobar(coste_dejar_vacia(Rol::Principal, 2500) == std::nullopt,
+    comprobar(coste_dejar_vacia(por_defecto, Rol::Principal, 2500) == std::nullopt,
               "una plaza principal no puede quedar vacia");
 
-    comprobar_coste(coste_dejar_vacia(Rol::Asistente, 1850), 1850,
+    comprobar_coste(coste_dejar_vacia(por_defecto, Rol::Asistente, 1850), 1850,
                     "una plaza secundaria cuesta su retribucion");
-    comprobar_coste(coste_dejar_vacia(Rol::Anotador, 900), 900,
+    comprobar_coste(coste_dejar_vacia(por_defecto, Rol::Anotador, 900), 900,
                     "el rol anotador tambien puede abandonarse");
-    comprobar_coste(coste_dejar_vacia(Rol::JuezLinea, 1200), 1200,
+    comprobar_coste(coste_dejar_vacia(por_defecto, Rol::JuezLinea, 1200), 1200,
                     "el rol juez de linea tambien puede abandonarse");
-    comprobar_coste(coste_dejar_vacia(Rol::Asistente, 0), 0,
+    comprobar_coste(coste_dejar_vacia(por_defecto, Rol::Asistente, 0), 0,
                     "una plaza sin retribucion no suma coste");
+
+    // --- Selección de variante ---------------------------------------------
+    comprobar(por_defecto.variante == VarianteObjetivo::Tiempo,
+              "la variante por defecto debe ser tiempo");
+    comprobar(variante_disponible(VarianteObjetivo::Tiempo),
+              "la variante tiempo debe estar implementada");
+    comprobar(!variante_disponible(VarianteObjetivo::EquidadMedia),
+              "la variante equidad-media aun debe estar pendiente");
+    comprobar(!variante_disponible(VarianteObjetivo::EquidadAcomulativa),
+              "la variante equidad-acomulativa aun debe estar pendiente");
+    comprobar(nombre_variante(VarianteObjetivo::Tiempo) == "tiempo",
+              "el nombre de la variante tiempo");
+    comprobar(nombre_variante(VarianteObjetivo::EquidadMedia) ==
+                  "equidad-media",
+              "el nombre de la variante equidad-media");
+    comprobar(nombre_variante(VarianteObjetivo::EquidadAcomulativa) ==
+                  "equidad-acomulativa",
+              "el nombre de la variante equidad-acomulativa");
+    comprobar(variante_desde_texto("tiempo") == VarianteObjetivo::Tiempo,
+              "el CLI debe reconocer tiempo");
+    comprobar(variante_desde_texto("equidad-media") ==
+                  VarianteObjetivo::EquidadMedia,
+              "el CLI debe reconocer equidad-media");
+    comprobar(variante_desde_texto("equidad-acomulativa") ==
+                  VarianteObjetivo::EquidadAcomulativa,
+              "el CLI debe reconocer equidad-acomulativa");
+    comprobar(!variante_desde_texto("otra").has_value(),
+              "el CLI debe rechazar nombres desconocidos");
 
     if (fallos == 0) {
         std::cout << "test_objetivo: OK\n";

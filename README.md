@@ -59,6 +59,8 @@ Opciones del ejecutable:
 | `--salida <ruta>` | Escribe el informe completo en JSON. |
 | `--max-nodos <N>` | Presupuesto de nodos por jornada (defecto: 1.000.000). |
 | `--anchura-cubo <N>` | Céntimos por cubo de la lista abierta (defecto: 1). |
+| `--objetivo <nombre>` | Función objetivo: `tiempo` (defecto), `equidad-media` o `equidad-acomulativa` (pendientes de implementar). |
+| `--comparar` | Compara las variantes de objetivo (pendiente: faltan `equidad-media` y `equidad-acomulativa`). |
 | `--osrm-url <url>` | URL del servidor OSRM. |
 | `--cache-dir <ruta>` | Directorio de caché de OSRM (defecto: `data/generated`). |
 | `--sin-cache` | No lee ni guarda caché de OSRM. |
@@ -184,6 +186,12 @@ En `data/instances/` hay varias instancias para probar el cargador y el motor:
   en un solo día (900 plazas).
 - `ejemplo_estres_400_arbitros_1000_partidos.json`: 400 árbitros y 1000
   partidos repartidos entre viernes, sábado y domingo (3000 plazas).
+- `ejemplo_millones_nodos.json`: 8 árbitros y 7 partidos (21 plazas); la
+  búsqueda explora ~11 millones de nodos, demuestra la optimalidad y gasta
+  ~1,2 GB de RAM.
+- `ejemplo_millones_nodos_presupuesto.json`: 12 partidos (36 plazas) con los
+  mismos 8 árbitros; agota 20 millones de nodos en ~2,3 GB y termina en
+  `presupuesto_agotado`.
 
 En todas ellas cada partido tiene tres plazas: `principal`, `asistente` y
 `anotador`. El cargador no lo exige (solo pide una `principal` por partido),
@@ -199,3 +207,21 @@ Los ejemplos grandes pueden agotar el presupuesto de nodos (`--max-nodos`) y
 terminar con `presupuesto_agotado`; es el comportamiento esperado de Dijkstra
 sin heurística, no un error de carga. Para ejecuciones rápidas empieza por
 `ejemplo_minimo.json` o `ejemplo_pequeno.json`.
+
+Para ver millones de nodos sin agotar la RAM, la palanca es el número de
+árbitros: cada nodo de la arena ocupa `24 + 4·n_arbitros` B (con 8 árbitros,
+56 B), así que muchos árbitros hacen carísimo cada nodo aunque haya pocas
+plazas. `ejemplo_millones_nodos.json` usa solo 8 árbitros y 21 plazas:
+
+```
+python3 scripts/ejecutar.py data/instances/ejemplo_millones_nodos.json \
+  --max-nodos 20000000
+```
+
+Con el presupuesto por defecto del CLI (1 000 000) la búsqueda se corta antes;
+hay que subir `--max-nodos` para llegar a los ~11 millones de nodos. Ese caso
+termina en `optima` con ~1,2 GB. Si lo que se quiere es ver el límite de
+memoria, `ejemplo_millones_nodos_presupuesto.json` llega a 20 millones de nodos
+y ~2,3 GB, pero se queda en `presupuesto_agotado` y sin solución: sin
+heurística, la primera meta aparece justo cuando ya se ha explorado todo lo más
+barato que ella.

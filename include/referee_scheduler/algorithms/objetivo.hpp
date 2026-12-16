@@ -1,9 +1,23 @@
 // Función de coste de la búsqueda, en céntimos enteros y por minimización:
 // cuánto cuesta asignar una plaza a un árbitro y cuánto cuesta dejarla vacía.
-// El coste mide tiempo (viaje, espera y ajuste del retorno a casa) más un
-// épsilon por asignación, de forma que ninguna arista sea negativa y Dijkstra
-// siga siendo aplicable. Es header-only, sin memoria dinámica, y no depende de
-// `domain::Estado`.
+//
+// Hay tres variantes:
+//  - `Tiempo` (implementada y por defecto): cobra el tiempo consumido (viaje,
+//    espera y ajuste del retorno a casa) más un épsilon por asignación, y la
+//    retribución perdida cuando se abandona una plaza secundaria.
+//  - `EquidadMedia` y `EquidadAcomulativa` (pendientes de diseño e
+//    implementación): huecos reservados para las dos fórmulas de equidad, que
+//    se compararán estadísticamente con la actual.
+//
+// Toda variante debe respetar las mismas invariantes para que Dijkstra siga
+// siendo aplicable:
+//  - el coste de cada arista es >= 0;
+//  - el coste de cada asignación es >= epsilon, de modo que las claves de la
+//    lista abierta nunca disminuyen;
+//  - el coste solo depende del `EstadoArbitro` actual y de la plaza, nunca de
+//    historial que el estado no guarde.
+//
+// Es header-only, sin memoria dinámica, y no depende de `domain::Estado`.
 
 #pragma once
 
@@ -11,12 +25,86 @@
 #include <cmath>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include "referee_scheduler/algorithms/estado.hpp"
 #include "referee_scheduler/domain/plaza.hpp"
 
 namespace referee_scheduler::algorithms
 {
+
+    /// Variante de la función objetivo.
+    ///
+    /// `Tiempo` es la fórmula actual. `EquidadMedia` y `EquidadAcomulativa`
+    /// son los huecos reservados para las dos fórmulas de equidad: todavía no
+    /// están implementadas.
+    enum class VarianteObjetivo
+    {
+        /// Fórmula actual: tiempo consumido + retribución perdida.
+        Tiempo,
+
+        /// Fórmula de equidad por media, pendiente de diseño e implementación.
+        EquidadMedia,
+
+        /// Fórmula de equidad acumulativa, pendiente de diseño e implementación.
+        EquidadAcomulativa,
+    };
+
+    /// ¿Está implementada la variante?
+    ///
+    /// La comprobación se hace en la frontera de la API (`resolver_instancia`
+    /// y `buscar_dijkstra`); así el despachador de coste nunca ejecuta una
+    /// fórmula pendiente.
+    inline constexpr bool variante_disponible(VarianteObjetivo variante) noexcept
+    {
+        switch (variante)
+        {
+        case VarianteObjetivo::Tiempo:
+            return true;
+        case VarianteObjetivo::EquidadMedia:
+        case VarianteObjetivo::EquidadAcomulativa:
+            // TODO(equidad): devolver true al implementar cada fórmula.
+            return false;
+        }
+        return false;
+    }
+
+    /// Nombre estable de la variante para el CLI y los mensajes de error.
+    inline constexpr std::string_view
+    nombre_variante(VarianteObjetivo variante) noexcept
+    {
+        switch (variante)
+        {
+        case VarianteObjetivo::Tiempo:
+            return "tiempo";
+        case VarianteObjetivo::EquidadMedia:
+            return "equidad-media";
+        case VarianteObjetivo::EquidadAcomulativa:
+            return "equidad-acomulativa";
+        }
+        return "desconocida";
+    }
+
+    /// Traduce el nombre que llega del CLI a la variante correspondiente.
+    ///
+    /// @return La variante, o `std::nullopt` si el texto no es un nombre válido.
+    inline std::optional<VarianteObjetivo>
+    variante_desde_texto(std::string_view texto) noexcept
+    {
+        if (texto == "tiempo")
+        {
+            return VarianteObjetivo::Tiempo;
+        }
+        if (texto == "equidad-media")
+        {
+            return VarianteObjetivo::EquidadMedia;
+        }
+        if (texto == "equidad-acomulativa")
+        {
+            return VarianteObjetivo::EquidadAcomulativa;
+        }
+        return std::nullopt;
+    }
 
     /// Céntimos que se cobran por cada minuto de tiempo consumido.
     ///
@@ -37,10 +125,13 @@ namespace referee_scheduler::algorithms
     /// experimentos pueden variarlos sin tocar el resto del código.
     struct ParametrosObjetivo
     {
-        /// Coste de un minuto de viaje o de espera.
+        /// Variante que se aplica en esta ejecución.
+        VarianteObjetivo variante = VarianteObjetivo::Tiempo;
+
+        /// Coste de un minuto de viaje o de espera (variante `Tiempo`).
         std::int64_t centimos_por_minuto = kCentimosPorMinuto;
 
-        /// Coste fijo que se suma a cada asignación.
+        /// Coste fijo que se suma a cada asignación (variante `Tiempo`).
         std::int64_t epsilon_centimos = kEpsilonCentimos;
     };
 
@@ -55,7 +146,7 @@ namespace referee_scheduler::algorithms
         return static_cast<std::int64_t>(std::llround(euros * 100.0));
     }
 
-    /// Coste de asignar una plaza a un árbitro.
+    /// Coste de asignar una plaza con la variante `Tiempo`.
     ///
     /// El coste representa únicamente tiempo consumido: el dinero de la plaza
     /// no se suma aquí (se penaliza solo cuando la plaza queda vacía).
@@ -117,7 +208,7 @@ namespace referee_scheduler::algorithms
     ///         el árbitro esté disponible; en el segundo, si llega tarde
     ///         (`llegada > minuto_inicio_plaza`). El generador de hijos no debe
     ///         crear esos hijos.
-    inline std::optional<std::int64_t> coste_asignar(
+    inline std::optional<std::int64_t> coste_asignar_tiempo(
         const ParametrosObjetivo &parametros,
         const EstadoArbitro &arbitro,
         int domicilio,
@@ -182,7 +273,91 @@ namespace referee_scheduler::algorithms
         return parametros.epsilon_centimos + coste_tiempo + ajuste_retorno;
     }
 
-    /// Coste de dejar una plaza sin cubrir.
+    /// Coste de asignar una plaza con la variante `EquidadMedia`.
+    ///
+    /// TODO(equidad-media): fórmula pendiente de diseño e implementación. Se
+    /// deja el punto de extensión para que el despachador y los tests ya
+    /// distingan las variantes. La variante se valida antes de arrancar la
+    /// búsqueda (`variante_disponible`), así que esta función no debería
+    /// ejecutarse nunca mientras siga pendiente.
+    inline std::optional<std::int64_t> coste_asignar_equidad_media(
+        const ParametrosObjetivo &,
+        const EstadoArbitro &,
+        int,
+        int,
+        int,
+        int,
+        int) noexcept
+    {
+        assert(false && "la variante equidad-media aun no esta implementada");
+        return std::nullopt;
+    }
+
+    /// Coste de asignar una plaza con la variante `EquidadAcomulativa`.
+    ///
+    /// TODO(equidad-acomulativa): fórmula pendiente de diseño e implementación.
+    /// Se deja el punto de extensión para que el despachador y los tests ya
+    /// distingan las variantes. La variante se valida antes de arrancar la
+    /// búsqueda (`variante_disponible`), así que esta función no debería
+    /// ejecutarse nunca mientras siga pendiente.
+    inline std::optional<std::int64_t> coste_asignar_equidad_acomulativa(
+        const ParametrosObjetivo &,
+        const EstadoArbitro &,
+        int,
+        int,
+        int,
+        int,
+        int) noexcept
+    {
+        assert(false &&
+               "la variante equidad-acomulativa aun no esta implementada");
+        return std::nullopt;
+    }
+
+    /// Coste de asignar una plaza, según la variante elegida.
+    ///
+    /// Es el punto de entrada que usa el generador de hijos. La variante se
+    /// valida antes de arrancar la búsqueda (`variante_disponible`); si se
+    /// solicitara una pendiente, el despachador caería en el stub.
+    ///
+    /// @param parametros          Pesos y variante de la función objetivo.
+    /// @param arbitro             Sede actual y minuto en que queda libre.
+    /// @param domicilio           Índice compacto del domicilio del árbitro.
+    /// @param minuto_inicio_plaza Minuto del día en que arranca el partido.
+    /// @param tiempo_viaje        d(sede_actual, sede_plaza), de la matriz.
+    /// @param retorno_nuevo       d(sede_plaza, domicilio), de la matriz.
+    /// @param retorno_anterior    d(sede_actual, domicilio), de la matriz.
+    ///
+    /// @return Coste en céntimos o `std::nullopt` si la transición no es
+    ///         factible.
+    inline std::optional<std::int64_t> coste_asignar(
+        const ParametrosObjetivo &parametros,
+        const EstadoArbitro &arbitro,
+        int domicilio,
+        int minuto_inicio_plaza,
+        int tiempo_viaje,
+        int retorno_nuevo,
+        int retorno_anterior) noexcept
+    {
+        switch (parametros.variante)
+        {
+        case VarianteObjetivo::Tiempo:
+            return coste_asignar_tiempo(parametros, arbitro, domicilio,
+                                        minuto_inicio_plaza, tiempo_viaje,
+                                        retorno_nuevo, retorno_anterior);
+        case VarianteObjetivo::EquidadMedia:
+            return coste_asignar_equidad_media(
+                parametros, arbitro, domicilio, minuto_inicio_plaza,
+                tiempo_viaje, retorno_nuevo, retorno_anterior);
+        case VarianteObjetivo::EquidadAcomulativa:
+            return coste_asignar_equidad_acomulativa(
+                parametros, arbitro, domicilio, minuto_inicio_plaza,
+                tiempo_viaje, retorno_nuevo, retorno_anterior);
+        }
+        return std::nullopt;
+    }
+
+    /// Coste de dejar una plaza sin cubrir con la variante `Tiempo`.
     ///
     /// Una plaza principal no puede quedarse vacía: devuelve `std::nullopt`
     /// para que el generador de hijos ni siquiera cree esa rama. Cualquier
@@ -191,7 +366,7 @@ namespace referee_scheduler::algorithms
     ///
     /// No se suma épsilon: la retribución perdida ya es un coste positivo y
     /// el épsilon existe solo para garantizar avance en las asignaciones.
-    inline std::optional<std::int64_t> coste_dejar_vacia(
+    inline std::optional<std::int64_t> coste_dejar_vacia_tiempo(
         domain::Rol rol,
         std::int64_t retribucion_centimos) noexcept
     {
@@ -202,6 +377,60 @@ namespace referee_scheduler::algorithms
 
         assert(retribucion_centimos >= 0 && "la retribucion no puede ser negativa");
         return retribucion_centimos;
+    }
+
+    /// Coste de dejar una plaza sin cubrir con la variante `EquidadMedia`.
+    ///
+    /// TODO(equidad-media): fórmula pendiente de diseño e implementación. Debe
+    /// mantener la prohibición de abandonar una plaza principal y la
+    /// invariante de coste no negativo.
+    inline std::optional<std::int64_t> coste_dejar_vacia_equidad_media(
+        const ParametrosObjetivo &,
+        domain::Rol,
+        std::int64_t) noexcept
+    {
+        assert(false && "la variante equidad-media aun no esta implementada");
+        return std::nullopt;
+    }
+
+    /// Coste de dejar una plaza sin cubrir con la variante `EquidadAcomulativa`.
+    ///
+    /// TODO(equidad-acomulativa): fórmula pendiente de diseño e implementación.
+    /// Debe mantener la prohibición de abandonar una plaza principal y la
+    /// invariante de coste no negativo.
+    inline std::optional<std::int64_t>
+    coste_dejar_vacia_equidad_acomulativa(
+        const ParametrosObjetivo &,
+        domain::Rol,
+        std::int64_t) noexcept
+    {
+        assert(false &&
+               "la variante equidad-acomulativa aun no esta implementada");
+        return std::nullopt;
+    }
+
+    /// Coste de dejar una plaza sin cubrir, según la variante elegida.
+    ///
+    /// Para `Tiempo` una plaza principal devuelve `nullopt` y cualquier otra
+    /// paga su retribución. Las variantes futuras pueden cambiar la fórmula,
+    /// pero deben mantener la prohibición de dejar vacía una principal.
+    inline std::optional<std::int64_t> coste_dejar_vacia(
+        const ParametrosObjetivo &parametros,
+        domain::Rol rol,
+        std::int64_t retribucion_centimos) noexcept
+    {
+        switch (parametros.variante)
+        {
+        case VarianteObjetivo::Tiempo:
+            return coste_dejar_vacia_tiempo(rol, retribucion_centimos);
+        case VarianteObjetivo::EquidadMedia:
+            return coste_dejar_vacia_equidad_media(parametros, rol,
+                                                   retribucion_centimos);
+        case VarianteObjetivo::EquidadAcomulativa:
+            return coste_dejar_vacia_equidad_acomulativa(
+                parametros, rol, retribucion_centimos);
+        }
+        return std::nullopt;
     }
 
 } // namespace referee_scheduler::algorithms

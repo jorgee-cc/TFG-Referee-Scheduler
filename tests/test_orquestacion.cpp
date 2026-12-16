@@ -9,6 +9,7 @@
 //  - día normal con un árbitro y una plaza principal;
 //  - día sin árbitros y solo con plazas secundarias (todas vacías);
 //  - día con una principal sin candidatos (sin solución);
+//  - rechazo de las variantes de equidad mientras sigan pendientes;
 //  - integración con el cargador JSON.
 //
 // Es el ejecutable `referee_scheduler_orquestacion_tests` de CTest.
@@ -17,6 +18,7 @@
 #include <ctime>
 #include <iostream>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -31,8 +33,11 @@ namespace
     using referee_scheduler::algorithms::CausaParada;
     using referee_scheduler::algorithms::Coordenada;
     using referee_scheduler::algorithms::Minutos;
+    using referee_scheduler::algorithms::OpcionesDistancias;
+    using referee_scheduler::algorithms::ParametrosObjetivo;
     using referee_scheduler::algorithms::ProveedorDistancias;
     using referee_scheduler::algorithms::ResumenEjecucion;
+    using referee_scheduler::algorithms::VarianteObjetivo;
     using referee_scheduler::algorithms::resolver_instancia;
     using referee_scheduler::domain::Arbitro;
     using referee_scheduler::domain::Equipo;
@@ -296,6 +301,39 @@ namespace
                   "retribución agregada de las dos jornadas");
     }
 
+    /// Las variantes de equidad aún no existen: la API debe rechazarlas antes
+    /// de construir jornadas o llamar a OSRM.
+    void probar_variante_pendiente()
+    {
+        const Instancia instancia = instancia_basica(true, true);
+        ProveedorFijo proveedor;
+
+        const VarianteObjetivo pendientes[] = {
+            VarianteObjetivo::EquidadMedia,
+            VarianteObjetivo::EquidadAcomulativa,
+        };
+
+        for (const VarianteObjetivo variante : pendientes)
+        {
+            ParametrosObjetivo parametros;
+            parametros.variante = variante;
+
+            bool lanzo = false;
+            try
+            {
+                (void)resolver_instancia(instancia, proveedor,
+                                         OpcionesDistancias{}, parametros);
+            }
+            catch (const std::invalid_argument &)
+            {
+                lanzo = true;
+            }
+
+            comprobar(lanzo,
+                      "resolver_instancia rechaza las variantes pendientes");
+        }
+    }
+
     void probar_json()
     {
         const Instancia instancia =
@@ -321,6 +359,7 @@ int main()
     probar_dia_sin_arbitros();
     probar_dia_sin_solucion();
     probar_multi_dia();
+    probar_variante_pendiente();
     probar_json();
 
     if (fallos != 0)

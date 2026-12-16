@@ -25,6 +25,7 @@
 
 #include "referee_scheduler/algorithms/busqueda.hpp"
 #include "referee_scheduler/algorithms/construir_instancia.hpp"
+#include "referee_scheduler/algorithms/objetivo.hpp"
 #include "referee_scheduler/algorithms/orquestacion.hpp"
 #include "referee_scheduler/domain/instancia.hpp"
 #include "referee_scheduler/io/informe.hpp"
@@ -44,8 +45,20 @@ namespace
         std::string entrada;
         std::optional<std::string> salida;
 
-        std::size_t max_nodos = 1'000'000;
+        std::size_t max_nodos = 25'000'000;
         std::int64_t anchura_cubo = 1;
+
+        /// Variante de la función objetivo elegida con `--objetivo`.
+        algorithms::VarianteObjetivo objetivo =
+            algorithms::VarianteObjetivo::Tiempo;
+
+        /// ¿Se pasó `--objetivo` explícitamente? Sirve para no combinarlo con
+        /// `--comparar`.
+        bool objetivo_explicito = false;
+
+        /// Modo comparación de variantes. De momento solo se valida: las
+        /// variantes de equidad aún no están implementadas.
+        bool comparar = false;
 
         std::string osrm_url;
         std::string cache_dir;
@@ -64,6 +77,10 @@ namespace
                   "(defecto: 1000000)\n"
                   "  --anchura-cubo <N>   Céntimos por cubo de la lista abierta "
                   "(defecto: 1)\n"
+                  "  --objetivo <nombre>  Función objetivo: tiempo (defecto), "
+                  "equidad-media o equidad-acomulativa (pendientes)\n"
+                  "  --comparar           Compara las variantes de objetivo "
+                  "(pendientes de equidad)\n"
                   "  --osrm-url <url>     URL del servidor OSRM\n"
                   "  --cache-dir <ruta>   Directorio de caché de OSRM "
                   "(defecto: data/generated)\n"
@@ -99,6 +116,12 @@ namespace
                 continue;
             }
 
+            if (argumento == "--comparar")
+            {
+                opciones.comparar = true;
+                continue;
+            }
+
             auto siguiente = [&](std::string_view nombre, std::string &destino)
             {
                 if (i + 1 >= argc)
@@ -118,6 +141,28 @@ namespace
                     return false;
                 }
                 opciones.salida = std::move(destino);
+                continue;
+            }
+
+            if (argumento == "--objetivo")
+            {
+                std::string valor;
+                if (!siguiente(argumento, valor))
+                {
+                    return false;
+                }
+
+                const auto variante = algorithms::variante_desde_texto(valor);
+                if (!variante)
+                {
+                    error = "valor desconocido en --objetivo: '" + valor +
+                            "' (valores: tiempo, equidad-media, "
+                            "equidad-acomulativa)";
+                    return false;
+                }
+
+                opciones.objetivo = *variante;
+                opciones.objetivo_explicito = true;
                 continue;
             }
 
@@ -197,6 +242,30 @@ namespace
             return false;
         }
 
+        if (opciones.comparar && opciones.objetivo_explicito)
+        {
+            error = "--objetivo y --comparar no se pueden combinar";
+            return false;
+        }
+
+        if (opciones.comparar)
+        {
+            // TODO(comparar): cuando existan las variantes de equidad, este modo
+            // construirá los datos estáticos de cada día una vez y lanzará una
+            // búsqueda por variante, con un resumen independiente por cada una.
+            error = "--comparar aun no esta disponible: faltan implementar las "
+                    "variantes 'equidad-media' y 'equidad-acomulativa'";
+            return false;
+        }
+
+        if (!algorithms::variante_disponible(opciones.objetivo))
+        {
+            error = "la variante de objetivo '" +
+                    std::string(algorithms::nombre_variante(opciones.objetivo)) +
+                    "' aun no esta implementada";
+            return false;
+        }
+
         return true;
     }
 
@@ -252,10 +321,13 @@ int main(int argc, char **argv)
         opciones_busqueda.max_nodos = opciones.max_nodos;
         opciones_busqueda.anchura_cubo = opciones.anchura_cubo;
 
+        algorithms::ParametrosObjetivo parametros;
+        parametros.variante = opciones.objetivo;
+
         const algorithms::ResumenEjecucion resumen =
             algorithms::resolver_instancia(
                 instancia, proveedor, algorithms::OpcionesDistancias{},
-                algorithms::ParametrosObjetivo{}, opciones_busqueda);
+                parametros, opciones_busqueda);
 
         io::escribir_resumen_texto(std::cout, resumen, opciones.entrada);
 
