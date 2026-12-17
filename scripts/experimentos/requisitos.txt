@@ -1,0 +1,7 @@
+# Dependencias de análisis (el supervisor y el generador de diseño solo usan
+# la biblioteca estándar de Python; el ejecutor se compila con g++ C++20).
+numpy
+pandas
+scipy
+matplotlib
+statsmodels
