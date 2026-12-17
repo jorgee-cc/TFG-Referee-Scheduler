@@ -3,13 +3,27 @@
 
 Uso:
     python3 scripts/ejecutar.py data/instances/ejemplo.json
+    python3 scripts/ejecutar.py instancia.json --tiempo
+    python3 scripts/ejecutar.py instancia.json --equidad-acomulativa
     python3 scripts/ejecutar.py instancia.json --salida resultado.json
     python3 scripts/ejecutar.py instancia.json --max-nodos 500000
 
 El primer argumento es siempre el fichero de instancia. Los demás argumentos se
-pasan tal cual al binario. El script compila antes de ejecutar si el binario no
-existe o si algún fuente es más reciente; usa CMake si está instalado y, si no,
-cae a `g++` (con libcurl si `pkg-config` la encuentra).
+pasan tal cual al binario, salvo las opciones propias de este script. El script
+compila antes de ejecutar si el binario no existe o si algún fuente es más
+reciente; usa CMake si está instalado y, si no, cae a `g++` (con libcurl si
+`pkg-config` la encuentra).
+
+Variantes de función objetivo (mutuamente excluyentes; cada una añade al
+binario su `--objetivo` correspondiente):
+    --tiempo              Ejecuta con `--objetivo tiempo`.
+    --equidad-acomulativa Ejecuta con `--objetivo equidad-acomulativa`.
+    --equidad-media       Ejecuta con `--objetivo equidad-media` (pendiente
+                          en el binario; si aún no está implementada, el
+                          binario devuelve el error correspondiente).
+    Si no se indica ninguna, se usa la variante por defecto del binario
+    (`tiempo`). No se puede combinar una bandera de variante con `--objetivo`
+    pasado a mano.
 
 Opciones propias del script (no se pasan al binario):
     --recompilar    Fuerza la compilación aunque el binario esté actualizado.
@@ -18,8 +32,11 @@ Opciones propias del script (no se pasan al binario):
     --ayuda, -h     Muestra esta ayuda.
 
 Por defecto, si no se pasa --salida, el informe JSON completo se guarda en
-data/generated/resultado_<nombre-del-input>.json. Así con solo el fichero de
-entrada se obtiene el resumen de terminal y el detalle por árbitro.
+data/generated/resultado_<nombre-del-input>.json. Si se elige una variante con
+su bandera, el nombre incluye la variante
+(data/generated/resultado_<nombre-del-input>_<variante>.json) para no
+sobrescribir el de otra ejecución. Así con solo el fichero de entrada se
+obtiene el resumen de terminal y el detalle por árbitro.
 """
 
 from __future__ import annotations
@@ -34,6 +51,21 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 DIRECTORIO_BUILD = RAIZ / "build"
 BINARIO = DIRECTORIO_BUILD / "referee_scheduler"
+
+# Banderas propias del script para elegir la variante de la función objetivo.
+# Cada entrada asocia la bandera a:
+#   - el nombre corto de la variante (se usa como sufijo del JSON por defecto);
+#   - la lista de argumentos que se pasan al binario. Hoy todas usan
+#     `--objetivo`, pero así cada variante puede añadir sus propias flags sin
+#     tocar el resto del script.
+VARIANTES: dict[str, tuple[str, list[str]]] = {
+    "--tiempo": ("tiempo", ["--objetivo", "tiempo"]),
+    "--equidad-media": ("equidad-media", ["--objetivo", "equidad-media"]),
+    "--equidad-acomulativa": (
+        "equidad-acomulativa",
+        ["--objetivo", "equidad-acomulativa"],
+    ),
+}
 
 
 def escribir_ayuda() -> None:
@@ -165,11 +197,34 @@ def main(argv: list[str]) -> int:
     entrada = Path(argv[0]).expanduser().resolve()
     extras = argv[1:]
 
+    # Bandera de variante -> (nombre, flags para el binario). Se exige como
+    # máximo una; si se pasan dos (por ejemplo --tiempo y
+    # --equidad-acomulativa), se avisa antes de compilar o lanzar nada.
+    banderas_variante = [bandera for bandera in VARIANTES if bandera in extras]
+    if len(banderas_variante) > 1:
+        print("Error: elige como máximo una variante; se indicaron: "
+              + ", ".join(banderas_variante), file=sys.stderr)
+        return 1
+
+    nombre_variante: str | None = None
+    flags_variante: list[str] = []
+    if banderas_variante:
+        bandera = banderas_variante[0]
+        nombre_variante, flags_variante = VARIANTES[bandera]
+        # `--objetivo` a mano haría que el binario viera dos variantes; es
+        # más claro pedir que se use solo una de las dos formas.
+        if "--objetivo" in extras:
+            print(f"Error: no combines {bandera} con --objetivo; usa una de "
+                  "las dos formas.", file=sys.stderr)
+            return 1
+
     recompilar = "--recompilar" in extras
     sin_compilar = "--sin-compilar" in extras
     sin_json = "--sin-json" in extras
     extras = [arg for arg in extras
               if arg not in ("--recompilar", "--sin-compilar", "--sin-json")]
+    # Las banderas de variante ya se han traducido a `flags_variante`.
+    extras = [arg for arg in extras if arg not in VARIANTES]
 
     if not entrada.is_file():
         print(f"Error: no existe el fichero de instancia: {entrada}",
@@ -212,16 +267,19 @@ def main(argv: list[str]) -> int:
         return 1
 
     # Si el usuario no pidió una salida concreta, se guarda el informe completo
-    # en data/generated/. La terminal sigue mostrando solo el resumen.
+    # en data/generated/. La terminal sigue mostrando solo el resumen. Si se
+    # eligió una variante con su bandera, se añade su nombre al fichero para no
+    # pisar el informe de otra variante.
     if not sin_json and "--salida" not in extras:
         directorio_salida = RAIZ / "data" / "generated"
         directorio_salida.mkdir(parents=True, exist_ok=True)
-        ruta_json = directorio_salida / f"resultado_{entrada.stem}.json"
+        sufijo = f"_{nombre_variante}" if nombre_variante else ""
+        ruta_json = directorio_salida / f"resultado_{entrada.stem}{sufijo}.json"
         extras = ["--salida", str(ruta_json), *extras]
 
     try:
         resultado = subprocess.run(
-            [str(BINARIO), str(entrada), *extras],
+            [str(BINARIO), str(entrada), *flags_variante, *extras],
             cwd=RAIZ,
         )
     except KeyboardInterrupt:
